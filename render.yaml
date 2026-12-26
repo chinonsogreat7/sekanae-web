@@ -3,12 +3,28 @@ services:
     name: sekanae-web
     runtime: static
     branch: main
-    autoDeployTrigger: commit
+    autoDeployTrigger: checksPass
     domains:
       - sekanae.co
       - www.sekanae.co
     buildCommand: npm ci --include=dev && npm run build
     staticPublishPath: ./dist
+    headers:
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Permissions-Policy
+        value: "camera=(), microphone=(), geolocation=()"
+      - path: /*
+        name: Content-Security-Policy-Report-Only
+        value: "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://sekanae-api.onrender.com https://api.cloudinary.com"
     routes:
       - type: rewrite
         source: /*
@@ -22,14 +38,15 @@ services:
     runtime: node
     plan: free
     branch: main
-    autoDeployTrigger: commit
+    autoDeployTrigger: checksPass
     buildCommand: npm ci --include=dev && npm run api:build
-    preDeployCommand: npm run db:migrate && npm run db:seed
-    startCommand: npm run api:start:migrated
+    startCommand: node api/dist/api/scripts/migrate.js && npm run api:start
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
         value: production
+      - key: CROSS_SITE_COOKIES
+        value: "true"
       - key: DATABASE_URL
         sync: false
       - key: API_PUBLIC_URL

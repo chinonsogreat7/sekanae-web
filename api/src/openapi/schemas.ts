@@ -379,6 +379,7 @@ export const openApiSchemas = {
     required: ["customer", "shippingAddress", "items"],
     properties: {
       promoCode: { type: "string", minLength: 1, maxLength: 40 },
+      checkoutKey: { type: "string", format: "uuid" },
       expectedTotal: { type: "number", minimum: 0 },
       currency: { type: "string", enum: currencyValues },
       customer: {

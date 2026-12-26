@@ -3,6 +3,11 @@ import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CatalogFeedback } from "../src/components/CatalogFeedback";
+import { products } from "../packages/catalog/src/index";
+import { destinations, findDestination } from "../packages/catalog/src/destinations";
+import { getAttemptKey, rememberOrder, finishAttempt, discardAttempt } from "../src/utils/checkout";
+import { metadata, productSchema } from "../src/utils/metadata";
+import { CustomSelect } from "../src/components/CustomSelect";
 import { ProductImage } from "../src/components/ProductImage";
 
 const base = { loading: false, error: null, total: 0, matches: 0, retry() {}, clearFilters() {} };
@@ -38,4 +43,65 @@ test("missing product photography is disclosed without a broken or unrelated ima
   assert.doesNotMatch(missing, /<img|unsplash/);
   const present = renderToStaticMarkup(createElement(ProductImage, { images: ["", "/actual-scarf.jpg"], alt: "Silk scarf" }));
   assert.match(present, /src="\/actual-scarf.jpg"/);
+});
+
+test("checkout retries keep a key only for an unchanged quote and destination", async () => {
+  discardAttempt();
+  const input = {
+    currency: "EUR" as const,
+    expectedTotal: 640,
+    items: [{ productId: "p-001", color: "Ivory", quantity: 1 }],
+    shippingAddress: { country: "Malta", city: "Valletta", line1: "1 Test Street" },
+    customer: { name: "Example", email: "customer@example.test" },
+  };
+  const first = await getAttemptKey(input);
+  assert.equal(await getAttemptKey(input), first);
+  const changed = await getAttemptKey({ ...input, expectedTotal: 650 });
+  assert.notEqual(first, changed);
+  const moved = await getAttemptKey({ ...input, expectedTotal: 650, shippingAddress: { ...input.shippingAddress, country: "France" } });
+  assert.notEqual(changed, moved);
+  const cart = [{ ...input.items[0], giftWrap: false }];
+  rememberOrder("current", cart);
+  assert.equal(finishAttempt("previous", cart), false);
+  assert.equal(finishAttempt("current", [{ ...cart[0], color: "Espresso" }]), false);
+  await getAttemptKey(input);
+  rememberOrder("paid", cart);
+  assert.equal(finishAttempt("paid", cart), true);
+  assert.equal(finishAttempt("paid", cart), false);
+});
+
+test("delivery uses a required native field and consistent country names and codes", () => {
+  const html = renderToStaticMarkup(createElement(CustomSelect, {
+    label: "Country", name: "country", options: destinations.map(item => item.name),
+    required: true, autoComplete: "country-name",
+  }));
+  assert.match(html, /<select[^>]+required=""/);
+  assert.match(html, /autoComplete="country-name"/i);
+  for (const option of destinations) {
+    assert.equal(findDestination(option.code), option);
+    assert.equal(findDestination(option.name), option);
+    assert.ok(html.includes(option.name));
+  }
+  assert.equal(findDestination("XX"), undefined);
+});
+
+test("private pages opt out of indexing and product previews use the public listing", () => {
+  for (const path of ["/admin", "/sekanae-studio/products", "/cart", "/checkout", "/checkout/success", "/404"]) {
+    assert.equal(metadata(path).robots, "noindex,nofollow");
+  }
+  assert.notEqual(metadata("/shop").title, metadata("/").title);
+  const item = { ...products[0], stock: 0, description: "Design </script> & details" };
+  const schema = productSchema(item);
+  assert.ok(!schema.includes("<"));
+  assert.equal(JSON.parse(schema).description, item.description);
+  assert.equal(JSON.parse(schema).offers.availability, "https://schema.org/OutOfStock");
+  assert.equal(JSON.parse(schema).offers.price, item.price);
+});
+
+test("responsive catalog photography preserves the original fallback URL", () => {
+  const source = "https://images.unsplash.com/photo-test?w=1000";
+  const html = renderToStaticMarkup(createElement(ProductImage, { images: [source], alt: "Bag", sizes: "50vw" }));
+  assert.ok(html.includes(source));
+  assert.match(html, /480w/);
+  assert.doesNotMatch(html, /1280w/);
 });

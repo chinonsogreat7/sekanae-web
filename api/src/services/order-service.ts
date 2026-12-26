@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { hasDatabase } from "../db/pool.js";
 import {
   createOrderInDatabase,
@@ -6,7 +7,6 @@ import {
   listOrdersFromDatabase,
   updateOrderInDatabase,
 } from "../repositories/order-repository.js";
-import { markCustomerCartConvertedInDatabase } from "../repositories/customer-cart-repository.js";
 import { validateCart, type CartValidationInput, type ValidatedCartItem } from "./cart-service.js";
 import { sendOrderCreatedEmails } from "./email-service.js";
 import { subscribeToNewsletter } from "./newsletter-service.js";
@@ -31,6 +31,7 @@ export type CustomerInput = {
 };
 
 export type CreateOrderRequest = {
+  checkoutKey?: string;
   customer: CustomerInput;
   shippingAddress: AddressInput;
   billingAddress?: AddressInput;
@@ -43,6 +44,8 @@ export type CreateOrderRequest = {
 };
 
 export type CreateOrderInput = {
+  checkoutKey?: string;
+  checkoutFingerprint?: string;
   customer: CustomerInput;
   shippingAddress: AddressInput;
   billingAddress?: AddressInput;
@@ -115,7 +118,7 @@ export type UpdateOrderInput = {
 
 export class OrderServiceError extends Error {
   constructor(
-    public readonly code: "DATABASE_REQUIRED" | "CART_NOT_CHECKOUT_READY" | "PRICE_CHANGED",
+    public readonly code: "DATABASE_REQUIRED" | "CART_NOT_CHECKOUT_READY" | "PRICE_CHANGED" | "CHECKOUT_CONFLICT",
     message: string,
     public readonly statusCode: number,
     public readonly details?: unknown,
@@ -146,7 +149,13 @@ export async function createOrder(request: CreateOrderRequest): Promise<Order> {
     throw new OrderServiceError("PRICE_CHANGED", "Your total has changed. Please review the updated summary and try again.", 409);
   }
 
-  const order = await createOrderInDatabase({
+  // The API has already normalized the input. Bind the retry to both the
+  // delivery details and the server's reviewed prices, including any promo.
+  const result = await createOrderInDatabase({
+    checkoutKey: request.checkoutKey,
+    checkoutFingerprint: request.checkoutKey
+      ? createHash("sha256").update(JSON.stringify({ request, pricing })).digest("hex")
+      : undefined,
     customer: request.customer,
     shippingAddress: request.shippingAddress,
     billingAddress: request.billingAddress,
@@ -163,7 +172,12 @@ export async function createOrder(request: CreateOrderRequest): Promise<Order> {
     items: cart.items,
   });
 
-  await markCustomerCartConvertedInDatabase(request.customer.email);
+  if (!result) {
+    throw new OrderServiceError("CHECKOUT_CONFLICT", "Your checkout has changed. Review your details before continuing.", 409);
+  }
+  const { order, created } = result;
+  if (!created) return order;
+
   await sendOrderCreatedEmails(order);
 
   if (request.marketingOptIn) {

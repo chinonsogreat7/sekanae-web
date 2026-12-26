@@ -1,3 +1,4 @@
+import { sessionFetch } from "../api/session";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { getApiBaseUrl } from "../api/config";
 import { formatCurrencyAmount } from "../utils/money";
@@ -10,7 +11,7 @@ function localDate(iso: string | null) {
   const date = new Date(iso);
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
-export function PromoCodesPanel({ token }: { token: string }) {
+export function PromoCodesPanel() {
   const [promos, setPromos] = useState<PromoCode[]>([]);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [editing, setEditing] = useState(false);
@@ -19,11 +20,11 @@ export function PromoCodesPanel({ token }: { token: string }) {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const request = useCallback(async <T,>(path: string, options: RequestInit = {}): Promise<T> => {
-    const response = await fetch(`${getApiBaseUrl()}/api/admin/promos${path}`, { ...options, headers: { Authorization: `Bearer ${token}`, ...(options.body ? { "Content-Type": "application/json" } : {}) }, signal: AbortSignal.timeout(10000) });
+    const response = await sessionFetch(`${getApiBaseUrl()}/api/admin/promos${path}`, { ...options, headers: options.body ? { "Content-Type": "application/json" } : undefined, signal: AbortSignal.timeout(10000) });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error?.message ?? "Unable to save promo codes.");
     return payload.data as T;
-  }, [token]);
+  }, []);
   const refresh = useCallback(async () => {
     setLoading(true);
     try { setPromos(await request<PromoCode[]>("")); setError(null); }

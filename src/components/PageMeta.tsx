@@ -1,14 +1,15 @@
 import { useEffect } from "react";
+import type { Product } from "../data/catalog";
+import { defaultImage, metadata, productSchema } from "../utils/metadata";
 
 type PageMetaProps = {
-  title: string;
-  description: string;
-  path?: string;
+  path: string;
+  title?: string;
+  description?: string;
   image?: string;
+  product?: Product;
+  noIndex?: boolean;
 };
-
-const siteUrl = "https://sekanae.co";
-const defaultImage = `${siteUrl}/og-image.png`;
 
 function upsertMeta(selector: string, attributes: Record<string, string>) {
   let element = document.head.querySelector<HTMLMetaElement>(selector);
@@ -35,11 +36,20 @@ function upsertLink(rel: string, href: string) {
   element.href = href;
 }
 
-export function PageMeta({ title, description, path = "/", image = defaultImage }: PageMetaProps) {
+export function PageMeta({ title, description: copy, path, image: photo, product, noIndex }: PageMetaProps) {
   useEffect(() => {
-    const canonicalUrl = `${siteUrl}${path}`;
-    const fullTitle = title.includes("SEKANA") ? title : `${title} | SEKANAE`;
-
+    const { title: fullTitle, description, url: canonicalUrl, image, robots } = metadata(path, title, copy, photo, noIndex);
+    upsertMeta('meta[name="robots"]', { name: "robots", content: robots });
+    upsertMeta('meta[property="og:type"]', { property: "og:type", content: product ? "product" : "website" });
+    upsertMeta('meta[property="og:image:alt"]', { property: "og:image:alt", content: image === defaultImage ? "SEKANAE luxury accessories maison" : fullTitle });
+    document.head.querySelectorAll('meta[property="og:image:width"], meta[property="og:image:height"], #product-schema').forEach(node => node.remove());
+    if (product) {
+      const script = document.createElement("script");
+      script.id = "product-schema";
+      script.type = "application/ld+json";
+      script.textContent = productSchema(product);
+      document.head.append(script);
+    }
     document.title = fullTitle;
     upsertMeta('meta[name="description"]', { name: "description", content: description });
     upsertMeta('meta[property="og:title"]', { property: "og:title", content: fullTitle });
@@ -50,7 +60,7 @@ export function PageMeta({ title, description, path = "/", image = defaultImage 
     upsertMeta('meta[name="twitter:description"]', { name: "twitter:description", content: description });
     upsertMeta('meta[name="twitter:image"]', { name: "twitter:image", content: image });
     upsertLink("canonical", canonicalUrl);
-  }, [description, image, path, title]);
+  }, [copy, photo, path, title, product, noIndex]);
 
   return null;
 }

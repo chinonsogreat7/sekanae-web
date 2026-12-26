@@ -26,7 +26,7 @@ export function registerErrorHandler(app: FastifyInstance) {
     const statusCode = maybeHttpError.statusCode && maybeHttpError.statusCode >= 400 ? maybeHttpError.statusCode : 500;
 
     if (statusCode >= 500) {
-      app.log.error(error);
+      _request.log.error({ statusCode, route: _request.routeOptions.url, type: error instanceof Error ? error.name : "Error" }, "API request failed");
     }
 
     return reply.status(statusCode).send({

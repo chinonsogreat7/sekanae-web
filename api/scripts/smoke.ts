@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 
+process.env.NODE_ENV = "test";
+delete process.env.DATABASE_URL;
 process.env.ADMIN_API_KEY ??= "local-admin-smoke-key";
 process.env.ADMIN_LOGIN_EMAIL ??= "admin@sekanae.co";
 process.env.ADMIN_PASSWORD ??= "local-admin-password";
@@ -62,6 +64,7 @@ try {
   const badAdminLogin = await app.inject({
     method: "POST",
     url: "/api/admin/session",
+    headers: { "x-sekanae-client": "storefront" },
     payload: {
       email: "admin@sekanae.co",
       password: "wrong-password",
@@ -73,20 +76,20 @@ try {
   const goodAdminLogin = await app.inject({
     method: "POST",
     url: "/api/admin/session",
+    headers: { "x-sekanae-client": "storefront" },
     payload: {
       email: "admin@sekanae.co",
       password: "local-admin-password",
     },
   });
-  assert.equal(goodAdminLogin.statusCode, 200);
-  assert.equal(goodAdminLogin.json().data.authenticated, true);
-  assert.equal(typeof goodAdminLogin.json().data.token, "string");
+  assert.equal(goodAdminLogin.statusCode, 503);
+  assert.equal(goodAdminLogin.json().error.code, "DATABASE_REQUIRED");
 
   const authenticatedSession = await app.inject({
     method: "GET",
     url: "/api/admin/session",
     headers: {
-      authorization: `Bearer ${goodAdminLogin.json().data.token}`,
+      authorization: `Bearer ${process.env.ADMIN_API_KEY}`,
     },
   });
   assert.equal(authenticatedSession.statusCode, 200);

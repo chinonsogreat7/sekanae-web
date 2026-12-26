@@ -1,3 +1,4 @@
+import { listenForSignOut, notifySignOut, sessionFetch } from "../api/session";
 import { ArchivedCatalogPanel } from "./ArchivedCatalogPanel";
 import { AdminGlobalSearch } from "./AdminGlobalSearch";
 import { OrderFiltersPanel } from "./OrderFiltersPanel";
@@ -76,7 +77,6 @@ type NewsletterCampaign = {
 type AdminSessionResponse = {
   data: {
     authenticated: boolean;
-    token: string;
     email: string;
     expiresAt: string;
   };
@@ -614,7 +614,6 @@ export function AdminPage() {
     ? decodeURIComponent(routePath.replace("customers/", ""))
     : undefined;
 
-  const [adminToken, setAdminToken] = useState("");
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -766,47 +765,31 @@ export function AdminPage() {
   );
 
   useEffect(() => {
-    const savedToken = window.sessionStorage.getItem(adminTokenStorageKey);
-
-    if (!savedToken) {
-      setIsRestoringAdminSession(false);
-      return;
-    }
-
-    const token = savedToken;
-
-    async function restoreSession() {
-      const controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), adminSessionRestoreTimeoutMs);
-
-      try {
-        const response = await fetch(`${apiBaseUrl}/api/admin/session`, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-          signal: controller.signal,
-        });
-
-        if (!response.ok) {
-          window.sessionStorage.removeItem(adminTokenStorageKey);
-          return;
-        }
-
-        setAdminToken(token);
-        setIsAuthenticated(true);
-      } catch {
-        window.sessionStorage.removeItem(adminTokenStorageKey);
-      } finally {
-        window.clearTimeout(timeout);
-        setIsRestoringAdminSession(false);
-      }
-    }
-
-    void restoreSession();
+    return listenForSignOut("admin", () => window.location.reload());
   }, []);
 
   useEffect(() => {
-    if (!isAuthenticated || !adminToken) {
+    try { window.sessionStorage.removeItem(adminTokenStorageKey); } catch { /* Storage may be blocked. */ }
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), adminSessionRestoreTimeoutMs);
+    let active = true;
+    async function restoreSession() {
+      try {
+        const response = await sessionFetch(`${apiBaseUrl}/api/admin/session`, { signal: controller.signal });
+        if (active && response.ok) setIsAuthenticated(true);
+      } catch {
+        if (active) setLoginMessage("Unable to restore your session. Please sign in again.");
+      } finally {
+        window.clearTimeout(timeout);
+        if (active) setIsRestoringAdminSession(false);
+      }
+    }
+    void restoreSession();
+    return () => { active = false; controller.abort(); };
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
       return;
     }
 
@@ -823,7 +806,7 @@ export function AdminPage() {
     void readNewsletterStats();
     // Dashboard data should hydrate only after auth changes; filters refresh through Apply.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated, adminToken]);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     if (productPage > productPageCount) {
@@ -867,24 +850,27 @@ export function AdminPage() {
   }, [routePath, selectedProduct]);
 
   useEffect(() => {
-    if (!isAuthenticated || !adminToken || !routeCustomerEmail) {
+    if (!isAuthenticated || !routeCustomerEmail) {
       return;
     }
 
     void readCustomerDetail(routeCustomerEmail);
     // Customer detail should refresh when the route changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated, adminToken, routeCustomerEmail]);
+  }, [isAuthenticated, routeCustomerEmail]);
 
   async function readAdmin<TData>(path: string, options: RequestInit = {}): Promise<ApiDataPayload<TData>> {
-    const response = await fetch(`${apiBaseUrl}${path}`, {
+    const response = await sessionFetch(`${apiBaseUrl}${path}`, {
       ...options,
       headers: {
-        Authorization: `Bearer ${adminToken}`,
         ...(options.body ? { "Content-Type": "application/json" } : {}),
         ...options.headers,
       },
     });
+    if (response.status === 401 && path !== "/api/admin/security/password") {
+      setIsAuthenticated(false);
+      setLoginMessage("Your session has expired. Please sign in again.");
+    }
     const payload = await response.json() as ApiPayload<TData>;
 
     if (!response.ok || payload.data === undefined) {
@@ -900,7 +886,7 @@ export function AdminPage() {
     setLoginMessage(null);
 
     try {
-      const response = await fetch(`${apiBaseUrl}/api/admin/session`, {
+      const response = await sessionFetch(`${apiBaseUrl}/api/admin/session`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -912,12 +898,13 @@ export function AdminPage() {
       });
       const payload = await response.json() as Partial<AdminSessionResponse> & { error?: { message?: string } };
 
-      if (!response.ok || !payload.data?.token) {
+      if (!response.ok || !payload.data?.authenticated) {
         throw new Error(payload.error?.message ?? "Invalid email or password.");
       }
 
-      window.sessionStorage.setItem(adminTokenStorageKey, payload.data.token);
-      setAdminToken(payload.data.token);
+      const check = await sessionFetch(`${apiBaseUrl}/api/admin/session`);
+      if (!check.ok) throw new Error("Session unavailable. Allow cookies and try again.");
+      setLoginMessage(null);
       setLoginPassword("");
       setIsAuthenticated(true);
     } catch (error) {
@@ -927,9 +914,16 @@ export function AdminPage() {
     }
   }
 
-  function signOut() {
-    window.sessionStorage.removeItem(adminTokenStorageKey);
-    setAdminToken("");
+  async function signOut() {
+    try {
+      const response = await sessionFetch(`${apiBaseUrl}/api/admin/session`, { method: "DELETE" });
+      if (!response.ok) throw new Error();
+    } catch {
+      setLoginMessage("Sign out failed. Check your connection and try again.");
+      return;
+    }
+    notifySignOut("admin");
+    setLoginMessage(null);
     setLoginPassword("");
     setIsAuthenticated(false);
     setNewsletterStats(null);
@@ -945,7 +939,7 @@ export function AdminPage() {
   }
 
   async function readProducts() {
-    if (!adminToken) {
+    if (!isAuthenticated) {
       return;
     }
 
@@ -966,7 +960,7 @@ export function AdminPage() {
   }
 
   async function readDashboard() {
-    if (!adminToken) {
+    if (!isAuthenticated) {
       return;
     }
 
@@ -998,7 +992,7 @@ export function AdminPage() {
   }
 
   async function readCategories() {
-    if (!adminToken) {
+    if (!isAuthenticated) {
       return;
     }
 
@@ -1122,7 +1116,7 @@ export function AdminPage() {
   async function saveProduct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!adminToken) {
+    if (!isAuthenticated) {
       setProductMessage("Sign in again to continue.");
       return;
     }
@@ -1404,7 +1398,7 @@ export function AdminPage() {
   }
 
   async function uploadAdminImages(files: File[]) {
-    if (!adminToken) {
+    if (!isAuthenticated) {
       throw new Error("Sign in again to upload images.");
     }
 
@@ -1552,7 +1546,7 @@ export function AdminPage() {
   }
 
   async function readOrders(filters = orderFilters, nextPage = orderPage) {
-    if (!adminToken) {
+    if (!isAuthenticated) {
       return;
     }
 
@@ -1584,7 +1578,7 @@ export function AdminPage() {
   }
 
   async function readCustomers(nextPage = customerPage) {
-    if (!adminToken) {
+    if (!isAuthenticated) {
       return;
     }
 
@@ -1626,10 +1620,10 @@ export function AdminPage() {
 
   useEffect(() => {
     const orderId = new URLSearchParams(location.search).get("order");
-    if (isAuthenticated && adminToken && routePath === "orders" && orderId) void readOrderDetail(orderId);
+    if (isAuthenticated && routePath === "orders" && orderId) void readOrderDetail(orderId);
     // A global search result selects the requested order once per navigation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.search, routePath, isAuthenticated, adminToken]);
+  }, [location.search, routePath, isAuthenticated]);
 
   async function readOrderDetail(orderId: string) {
     try {
@@ -1674,7 +1668,7 @@ export function AdminPage() {
   }
 
   async function readNewsletterStats() {
-    if (!adminToken) {
+    if (!isAuthenticated) {
       setNewsletterMessage("Sign in again to continue.");
       return;
     }
@@ -1743,7 +1737,7 @@ export function AdminPage() {
   async function sendNewsletter(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (!adminToken) {
+    if (!isAuthenticated) {
       setNewsletterMessage("Sign in again to continue.");
       return;
     }
@@ -1774,7 +1768,7 @@ export function AdminPage() {
   }
 
   async function readConcierge() {
-    if (!adminToken) {
+    if (!isAuthenticated) {
       return;
     }
 
@@ -1809,7 +1803,7 @@ export function AdminPage() {
   }
 
   async function readContent() {
-    if (!adminToken) {
+    if (!isAuthenticated) {
       return;
     }
 
@@ -1896,7 +1890,7 @@ export function AdminPage() {
   }
 
   async function readSettings() {
-    if (!adminToken) {
+    if (!isAuthenticated) {
       return;
     }
 
@@ -1978,7 +1972,7 @@ export function AdminPage() {
   }
 
   async function readAudit() {
-    if (!adminToken) {
+    if (!isAuthenticated) {
       return;
     }
 
@@ -3264,7 +3258,7 @@ export function AdminPage() {
   function renderSettings() {
     return (
       <section className="admin-grid admin-grid-wide">
-        <PromoCodesPanel token={adminToken} />
+        <PromoCodesPanel />
         <article className="admin-panel">
           <div className="panel-heading">
             <div>
@@ -3717,7 +3711,7 @@ export function AdminPage() {
               {isLoggingIn ? "Checking access" : "Sign in"}
             </button>
           </form>
-          {loginMessage && <p className="admin-status">{loginMessage}</p>}
+          {loginMessage && <p role="alert" className="admin-status">{loginMessage}</p>}
         </section>
       </div>
     );
@@ -3746,6 +3740,7 @@ export function AdminPage() {
             <h1>{getPageTitle(routePath)}</h1>
           </div>
           <AdminGlobalSearch request={readAdmin} products={adminProducts} adminBase={adminBase} />
+          {loginMessage && <p role="alert">{loginMessage}</p>}
           <button className="admin-sign-out" type="button" onClick={signOut}>
             Sign out
           </button>

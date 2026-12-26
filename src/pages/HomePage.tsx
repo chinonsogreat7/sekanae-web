@@ -20,11 +20,7 @@ export function HomePage() {
 
   return (
     <div className="page boutique-home">
-      <PageMeta
-        title="SEKANAÉ | Luxury Accessories for Women of the World"
-        path="/"
-        description="SEKANAE is a refined accessories maison for modern international women, offering jewelry, handbags, scarves, travel accessories, gifts, and Bridal Atelier previews."
-      />
+      <PageMeta path="/" />
       <section className={`hero-section${featuredProduct ? "" : " hero-text-only"}`}>
         <div className="hero-copy">
           <h1>Luxury Accessories for Women of the World</h1>
@@ -47,6 +43,7 @@ export function HomePage() {
             alt={featuredProduct.name}
             decoding="async"
             fetchPriority="high"
+            sizes="(max-width: 820px) 100vw, 54vw"
           />
         </div>}
       </section>
@@ -55,7 +52,7 @@ export function HomePage() {
         <div className="category-grid boutique-category-grid">
           {categories.map(({ title, product }) => (
             <Link to={`/shop?category=${encodeURIComponent(title)}`} className="category-tile" key={title}>
-              <ProductImage images={product!.images} alt={title} loading="lazy" />
+              <ProductImage images={product!.images} alt="" loading="lazy" sizes="(max-width: 820px) 46vw, 19vw" />
               <span>{title}<MoveRight size={14} strokeWidth={1.4} aria-hidden="true" /></span>
             </Link>
           ))}
@@ -79,8 +76,9 @@ export function HomePage() {
       </section>
 
       <section className="bridal-editorial-band">
-        <img
-          src="https://images.unsplash.com/photo-1529634597503-139d3726fed5?auto=format&fit=crop&w=1200&q=85"
+        <ProductImage
+          images={["https://images.unsplash.com/photo-1529634597503-139d3726fed5?auto=format&fit=crop&w=1200&q=85"]}
+          sizes="(max-width: 820px) 100vw, 50vw"
           alt="Bridal atelier preview styling"
           decoding="async"
           loading="lazy"
@@ -102,7 +100,7 @@ export function HomePage() {
         <div className="journal-grid">
           {journalPosts.map((post) => (
             <article key={post.title}>
-              <img src={post.image} alt={post.title} decoding="async" loading="lazy" />
+              <ProductImage images={[post.image]} sizes="(max-width: 820px) 92vw, 31vw" alt="" decoding="async" loading="lazy" />
               <p className="microcopy">{post.category}</p>
               <h3>{post.title}</h3>
               <p>{post.excerpt}</p>
@@ -113,7 +111,7 @@ export function HomePage() {
 
       <section className="section-pad mini-collections">
         {collections.slice(0, 3).map((collection) => (
-          <Link to="/collections" key={collection.id}>
+          <Link to={`/shop?collection=${encodeURIComponent(collection.title)}`} key={collection.id}>
             {collection.title}
           </Link>
         ))}

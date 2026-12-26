@@ -171,20 +171,6 @@ export async function clearCustomerCartInDatabase(email: string, currency: Curre
   return replaceCustomerCartInDatabase(email, currency, []);
 }
 
-export async function markCustomerCartConvertedInDatabase(email: string) {
-  const pool = getPool();
-  await pool.query(
-    `
-      update saved_carts
-      set converted_at = now(),
-        updated_at = now()
-      where lower(email) = lower($1)
-        and jsonb_array_length(items) > 0
-    `,
-    [email],
-  );
-}
-
 export async function listSavedCartsReadyForReminder(limit = 50): Promise<SavedCart[]> {
   const pool = getPool();
   const result = await pool.query<SavedCartRow>(

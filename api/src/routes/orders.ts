@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import { findDestination } from "../../../packages/catalog/src/destinations.js";
 import { z } from "zod";
 import { ok } from "../http.js";
 import { openApiSchemas } from "../openapi/schemas.js";
@@ -21,7 +22,10 @@ const createOrderSchema = z.object({
     name: z.string().min(1),
     phone: z.string().min(1).optional(),
   }),
-  shippingAddress: addressSchema,
+  checkoutKey: z.string().uuid().optional(),
+  shippingAddress: addressSchema.extend({
+    country: z.string().trim().refine((value) => Boolean(findDestination(value)), "Unsupported destination"),
+  }),
   billingAddress: addressSchema.optional(),
   items: z.array(z.object({
     productId: z.string().min(1),
@@ -37,7 +41,7 @@ const orderLookupParamsSchema = z.object({
   id: z.string().uuid(),
 });
 
-const orderLookupQuerySchema = z.object({
+const orderLookupBodySchema = z.object({
   email: z.string().email(),
 });
 
@@ -78,13 +82,13 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     }
   });
 
-  app.get("/orders/:id", {
+  app.post("/orders/:id/lookup", {
     schema: {
       tags: ["Orders"],
       summary: "Get customer order",
       description: "Returns a guest order only when the caller provides the matching customer email address.",
       params: openApiSchemas.idParams,
-      querystring: {
+      body: {
         type: "object",
         required: ["email"],
         properties: {
@@ -101,7 +105,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
   }, async (request, reply) => {
     try {
       const { id } = orderLookupParamsSchema.parse(request.params);
-      const { email } = orderLookupQuerySchema.parse(request.query);
+      const { email } = orderLookupBodySchema.parse(request.body);
       const order = await getOrderForCustomer(id, email);
 
       if (!order) {

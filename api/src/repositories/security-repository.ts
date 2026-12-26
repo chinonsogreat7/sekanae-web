@@ -13,6 +13,7 @@ export async function setAdminPasswordOverrideHash(passwordHash: string, actorEm
   const pool = getPool();
   await pool.query(
     `
+      with revoked as (delete from admin_sessions)
       insert into admin_password_overrides (id, password_hash, updated_by)
       values ('primary', $1, $2)
       on conflict (id) do update set

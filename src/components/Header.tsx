@@ -1,4 +1,5 @@
 import { ChevronDown, Heart, Menu, Search, ShoppingBag, User, X } from "lucide-react";
+import { useDialogFocus } from "../hooks/useDialogFocus";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { currencies, type CurrencyCode } from "../data/catalog";
@@ -7,13 +8,13 @@ import { useStore } from "../context/store-context";
 const navItems = [
   { label: "Shop", path: "/shop" },
   { label: "Collections", path: "/collections" },
-  { label: "Gifting", path: "/shop?category=Gift%20Shop" },
+  { label: "Gifting", path: "/shop?gifts=1" },
   { label: "Discover", path: "/lookbook" },
 ];
 
 export function Header() {
   const [isOpen, setIsOpen] = useState(false);
-  const [isCurrencyOpen, setIsCurrencyOpen] = useState(false);
+  const drawerRef = useDialogFocus(isOpen, () => setIsOpen(false));
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const [isConfirmingSignOut, setIsConfirmingSignOut] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement>(null);
@@ -41,8 +42,18 @@ export function Header() {
       }
     }
 
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setIsAccountMenuOpen(false);
+        accountMenuRef.current?.querySelector("button")?.focus();
+      }
+    }
+    document.addEventListener("keydown", closeOnEscape);
     document.addEventListener("pointerdown", closeAccountMenu);
-    return () => document.removeEventListener("pointerdown", closeAccountMenu);
+    return () => {
+      document.removeEventListener("pointerdown", closeAccountMenu);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
   }, [isAccountMenuOpen]);
 
   function isActiveNavItem(path: string) {
@@ -61,7 +72,7 @@ export function Header() {
     }
 
     if (targetPath === "/shop") {
-      return currentParams.get("category") !== "Gift Shop";
+      return currentParams.get("gifts") !== "1";
     }
 
     return true;
@@ -75,6 +86,7 @@ export function Header() {
             className="icon-button menu-button"
             type="button"
             aria-label="Open navigation"
+            aria-expanded={isOpen}
             onClick={() => setIsOpen(true)}
           >
             <Menu size={20} />
@@ -89,6 +101,7 @@ export function Header() {
               <Link
                 key={item.label}
                 to={item.path}
+                aria-current={isActiveNavItem(item.path) ? "page" : undefined}
                 className={isActiveNavItem(item.path) ? "active" : undefined}
               >
                 {item.label}
@@ -97,44 +110,21 @@ export function Header() {
           </div>
 
           <div className="nav-actions">
-            <button className="icon-button" type="button" aria-label="Search">
+            <Link className="icon-button search-link" to="/shop?search=1" aria-label="Search">
               <Search size={18} />
-            </button>
-            <div className="currency-picker">
-              <button
-                type="button"
-                aria-label="Select currency"
-                aria-expanded={isCurrencyOpen}
-                aria-haspopup="listbox"
-                onClick={() => setIsCurrencyOpen((open) => !open)}
-              >
-                <span>{currency}</span>
-                <ChevronDown size={14} />
-              </button>
-              {isCurrencyOpen && (
-                <div className="currency-menu" role="listbox" aria-label="Currency options">
-                  {Object.entries(currencies).map(([code, meta]) => (
-                    <button
-                      key={code}
-                      type="button"
-                      role="option"
-                      aria-selected={currency === code}
-                      onClick={() => {
-                        setCurrency(code as CurrencyCode);
-                        setIsCurrencyOpen(false);
-                      }}
-                    >
-                      <span>{meta.label}</span>
-                      <small>{meta.symbol}</small>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            </Link>
+            <label className="currency-picker">
+              <select aria-label={`Select currency, ${currency}`} value={currency} onChange={event => setCurrency(event.target.value as CurrencyCode)}>
+                {Object.entries(currencies).map(([code, meta]) => (
+                  <option key={code} value={code} title={meta.label}>{code}</option>
+                ))}
+              </select>
+              <ChevronDown size={14} aria-hidden="true" />
+            </label>
             <button
               className="icon-button count-button"
               type="button"
-              aria-label="Wishlist"
+              aria-label={`Wishlist, ${wishlist.length} ${wishlist.length === 1 ? "item" : "items"}`}
               onClick={() => {
                 if (!customerAccount) {
                   openAccountPrompt("Create an account to save and view your wishlist.");
@@ -147,17 +137,19 @@ export function Header() {
               <Heart size={18} />
               <span>{wishlist.length}</span>
             </button>
-            <Link className="icon-button count-button" to="/cart" aria-label="Cart">
+            <Link className="icon-button count-button" to="/cart" aria-label={`Cart, ${cartCount} ${cartCount === 1 ? "item" : "items"}`}>
               <ShoppingBag size={18} />
               <span>{cartCount}</span>
             </Link>
-            <div className="account-menu-wrap" ref={accountMenuRef}>
+            <div className="account-menu-wrap" ref={accountMenuRef} onBlur={event => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setIsAccountMenuOpen(false);
+            }}>
               <button
                 className={customerAccount ? "icon-button account-button is-signed-in" : "icon-button account-button"}
                 type="button"
                 aria-label="Account menu"
                 aria-expanded={isAccountMenuOpen}
-                aria-haspopup="menu"
+                aria-controls={isAccountMenuOpen ? "account-options" : undefined}
                 title={customerAccount ? `Signed in as ${customerAccount.email}` : "Account"}
                 onClick={() => {
                   setIsAccountMenuOpen((open) => !open);
@@ -168,7 +160,7 @@ export function Header() {
                 {customerAccount && <span>{customerAccount.firstName}</span>}
               </button>
               {isAccountMenuOpen && (
-                <div className="account-menu" role="menu">
+                <div className="account-menu" id="account-options">
                   {customerAccount ? (
                     <>
                       <div className="account-menu-summary">
@@ -177,7 +169,6 @@ export function Header() {
                       </div>
                       <button
                         type="button"
-                        role="menuitem"
                         onClick={() => {
                           openCustomerProfile();
                           setIsAccountMenuOpen(false);
@@ -185,12 +176,11 @@ export function Header() {
                       >
                         View profile
                       </button>
-                      <Link role="menuitem" to="/checkout" onClick={() => setIsAccountMenuOpen(false)}>
+                      <Link to="/checkout" onClick={() => setIsAccountMenuOpen(false)}>
                         Checkout
                       </Link>
                       <button
                         type="button"
-                        role="menuitem"
                         className={isConfirmingSignOut ? "danger-action is-confirming" : "danger-action"}
                         onClick={() => {
                           if (!isConfirmingSignOut) {
@@ -213,7 +203,6 @@ export function Header() {
                       </div>
                       <button
                         type="button"
-                        role="menuitem"
                         onClick={() => {
                           openAccountPrompt("Sign in with an email verification code.", "sign-in");
                           setIsAccountMenuOpen(false);
@@ -223,7 +212,6 @@ export function Header() {
                       </button>
                       <button
                         type="button"
-                        role="menuitem"
                         onClick={() => {
                           openAccountPrompt("Create an account to save your wishlist and continue checkout.", "create");
                           setIsAccountMenuOpen(false);
@@ -244,11 +232,13 @@ export function Header() {
         <div className="mobile-menu-layer">
           <button
             className="mobile-menu-backdrop"
+            aria-hidden="true"
+            tabIndex={-1}
             type="button"
             aria-label="Close navigation"
             onClick={() => setIsOpen(false)}
           />
-          <div className="mobile-drawer" role="dialog" aria-modal="true" aria-label="Navigation menu">
+          <div ref={drawerRef} className="mobile-drawer" role="dialog" aria-modal="true" aria-label="Navigation menu">
             <div className="drawer-top">
               <span className="brand-mark">SEKANAE</span>
               <button
@@ -261,6 +251,7 @@ export function Header() {
               </button>
             </div>
             <div className="drawer-links">
+              <Link to="/shop?search=1" onClick={() => setIsOpen(false)}>Search</Link>
               {navItems.map((item) => (
                 <Link key={item.label} to={item.path} onClick={() => setIsOpen(false)}>
                   {item.label}

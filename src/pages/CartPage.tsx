@@ -1,9 +1,11 @@
+import { ProductImage } from "../components/ProductImage";
 import { PromoCodeField } from "../components/PromoCodeField";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { QuoteSummary } from "../components/QuoteSummary";
 import { useCartQuote } from "../hooks/useCartQuote";
 import { PageMeta } from "../components/PageMeta";
+import { useCatalog } from "../context/CatalogContext";
 import { useStore } from "../context/store-context";
 import { formatMoney } from "../utils/money";
 
@@ -11,14 +13,12 @@ export function CartPage() {
   const { cartProducts, currency, exchangeRates, cartItems, updateQuantity, removeFromCart, toggleGiftWrap } = useStore();
   const hasCartItems = cartItems.length > 0;
   const quoteState = useCartQuote();
+  const { loading, error, retry } = useCatalog();
+  const missingItems = cartItems.filter(item => !cartProducts.some(known => known.productId === item.productId));
 
   return (
     <div className="page section-pad">
-      <PageMeta
-        title="Your Cart"
-        path="/cart"
-        description="Review selected SEKANAE accessories, gift packaging, shipping, and checkout details."
-      />
+      <PageMeta path="/cart" />
       <div className="cart-layout">
         <section>
           <h1>Your Cart</h1>
@@ -33,9 +33,9 @@ export function CartPage() {
             <div className="cart-list">
               {cartProducts.map((item) => (
                 <article className="cart-item" key={`${item.productId}:${item.color}`}>
-                  <img src={item.product.images[0]} alt={item.product.name} />
+                  <ProductImage images={item.product.images} alt="" sizes="110px" />
                   <div>
-                    <h2>{item.product.name}</h2>
+                    <h2><Link to={`/product/${item.product.slug}?color=${encodeURIComponent(item.color)}`}>{item.product.name}</Link></h2>
                     <p>{item.product.category} / {item.color}</p>
                     <label className="checkbox-row">
                       <input
@@ -43,10 +43,10 @@ export function CartPage() {
                         checked={item.giftWrap}
                         onChange={() => toggleGiftWrap(item.productId, item.color)}
                       />
-                      Luxury gift packaging request
+                      Request gift packaging
                     </label>
                   </div>
-                  <div className="quantity-control" aria-label={`${item.product.name} quantity`}>
+                  <div className="quantity-control" role="group" aria-label={`${item.product.name}, ${item.color} quantity`}>
                     <button type="button" onClick={() => updateQuantity(item.productId, item.quantity - 1, item.color)} aria-label={`Decrease ${item.product.name} ${item.color} quantity`}>
                       <Minus size={14} />
                     </button>
@@ -61,7 +61,19 @@ export function CartPage() {
                   </button>
                 </article>
               ))}
-              {cartItems.filter((item) => !cartProducts.some((known) => known.productId === item.productId)).map((item) => <article className="cart-item" key={`${item.productId}:${item.color}`}><p>This piece is no longer available ({item.color}).</p><button type="button" className="secondary-button" onClick={() => removeFromCart(item.productId, item.color)}>Remove unavailable piece</button></article>)}
+              {missingItems.length > 0 && (loading ? (
+                <p role="status">Loading your pieces…</p>
+              ) : error ? (
+                <div role="alert" className="api-status">
+                  <p>We couldn’t load your cart details. Your items are still saved.</p>
+                  <button type="button" onClick={retry}>Try again</button>
+                </div>
+              ) : missingItems.map(item => (
+                <article className="cart-item unavailable-item" key={`${item.productId}:${item.color}`}>
+                  <p>This piece is no longer available ({item.color}).</p>
+                  <button type="button" className="secondary-button" onClick={() => removeFromCart(item.productId, item.color)}>Remove unavailable piece</button>
+                </article>
+              )))}
             </div>
           )}
         </section>
@@ -71,7 +83,7 @@ export function CartPage() {
           {hasCartItems ? (
             <>
               <QuoteSummary {...quoteState} />
-              {quoteState.quote?.canCheckout ? <Link to="/checkout" className="primary-button">Continue to checkout</Link> : <button className="primary-button" type="button" disabled>Continue to checkout</button>}
+              {quoteState.quote?.canCheckout && !missingItems.length ? <Link to="/checkout" className="primary-button">Continue to checkout</Link> : <button className="primary-button" type="button" disabled>Continue to checkout</button>}
             </>
           ) : (
             <>

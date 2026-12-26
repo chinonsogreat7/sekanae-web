@@ -1,4 +1,6 @@
+import { destinations } from "../../packages/catalog/src/destinations";
 import { Link } from "react-router-dom";
+import { pages } from "../utils/metadata";
 import { PageMeta } from "../components/PageMeta";
 
 type LegalSection = {
@@ -7,17 +9,16 @@ type LegalSection = {
 };
 
 type LegalPageProps = {
-  title: string;
-  description: string;
   path: string;
   updated: string;
   sections: LegalSection[];
 };
 
-function LegalPage({ title, description, path, updated, sections }: LegalPageProps) {
+function LegalPage({ path, updated, sections }: LegalPageProps) {
+  const { title, description } = pages[path];
   return (
     <div className="page legal-page">
-      <PageMeta title={title} description={description} path={path} />
+      <PageMeta path={path} />
       <section className="legal-hero">
         <div>
           <p className="microcopy">Client information</p>
@@ -49,14 +50,12 @@ function LegalPage({ title, description, path, updated, sections }: LegalPagePro
 export function ShippingPage() {
   return (
     <LegalPage
-      title="Shipping"
       path="/shipping"
-      updated="May 24, 2026"
-      description="Tracked delivery guidance for SEKANAE accessories, gifts, and Bridal Atelier preview pieces."
+      updated="December 26, 2026"
       sections={[
         {
           title: "Delivery regions",
-          body: "SEKANAE is prepared for international delivery across selected markets including the United States, United Kingdom, European Union, Nigeria, United Arab Emirates, and Singapore. Available shipping options are shown at checkout when live rates are enabled.",
+          body: `We deliver to ${new Intl.ListFormat("en").format(destinations.map(({ name }) => name))}. Review shipping costs in your order summary before payment.`,
         },
         {
           title: "Processing time",
@@ -78,10 +77,8 @@ export function ShippingPage() {
 export function ReturnsPage() {
   return (
     <LegalPage
-      title="Returns"
       path="/returns"
       updated="May 24, 2026"
-      description="Return guidance for eligible unused SEKANAE pieces and client-care support."
       sections={[
         {
           title: "Eligibility",
@@ -107,10 +104,8 @@ export function ReturnsPage() {
 export function PrivacyPage() {
   return (
     <LegalPage
-      title="Privacy"
       path="/privacy"
-      updated="May 24, 2026"
-      description="How SEKANAE handles client information across shopping, checkout, newsletter, and concierge experiences."
+      updated="December 26, 2026"
       sections={[
         {
           title: "Information we collect",
@@ -119,6 +114,10 @@ export function PrivacyPage() {
         {
           title: "How we use information",
           body: "We use client information to operate the storefront, process orders, provide support, send requested updates, protect the service, and improve the SEKANAE experience.",
+        },
+        {
+          title: "Cookies and saved items",
+          body: "We use a session cookie to keep you signed in. Your cart, promo code and recently viewed pieces can stay on this browser after sign-out. Clear site data on shared devices to remove them. We use a temporary checkout reference to help you resume an interrupted payment.",
         },
         {
           title: "Service providers",

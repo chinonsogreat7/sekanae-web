@@ -2,14 +2,15 @@ import { PromoCodeField } from "../components/PromoCodeField";
 import { CreditCard, LockKeyhole, Truck } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { createCheckoutOrder, createCheckoutSession, type CheckoutAddress } from "../api/orders";
+import { CheckoutError, createCheckoutOrder, createCheckoutSession, type CheckoutAddress } from "../api/orders";
 import { CustomSelect } from "../components/CustomSelect";
 import { PageMeta } from "../components/PageMeta";
 import { useStore } from "../context/store-context";
 import { QuoteSummary } from "../components/QuoteSummary";
 import { useCartQuote } from "../hooks/useCartQuote";
 
-const pendingCheckoutStorageKey = "sekanae_pending_checkout";
+import { destinations } from "../../packages/catalog/src/destinations";
+import { discardAttempt, getAttemptKey, rememberOrder } from "../utils/checkout";
 
 function readFormValue(formData: FormData, key: string) {
   return String(formData.get(key) ?? "").trim();
@@ -42,11 +43,12 @@ export function CheckoutPage() {
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const hasCartItems = cartItems.length > 0;
   const quoteState = useCartQuote();
-  const hasGiftWrap = cartProducts.some((item) => item.giftWrap);
+  const hasGiftWrap = cartItems.some((item) => item.giftWrap);
 
   async function handleCheckoutSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
+    if (isSubmitting) return;
     if (!hasCartItems) {
       setCheckoutError("Add a piece to your cart before checkout.");
       return;
@@ -66,14 +68,18 @@ export function CheckoutPage() {
       const lastName = readFormValue(formData, "lastName");
       const email = (customerAccount?.email ?? readFormValue(formData, "email")).toLowerCase();
       const phone = readFormValue(formData, "phone");
-      const giftWrapItems = cartProducts
-        .filter((item) => item.giftWrap)
-        .map((item) => `${item.product.name} (${item.color})`);
+      const giftWrapItems = cartItems
+        .filter(item => item.giftWrap)
+        .map(item => {
+          const product = cartProducts.find(entry => entry.productId === item.productId)?.product;
+          const quoted = quoteState.quote?.items.find(entry => entry.productId === item.productId);
+          return `${product?.name ?? quoted?.name ?? item.productId} (${item.color})`;
+        });
       const notes = [
         readFormValue(formData, "notes"),
         giftWrapItems.length > 0 ? `Gift packaging requested for: ${giftWrapItems.join(", ")}.` : "",
       ].filter(Boolean).join("\n");
-      const order = await createCheckoutOrder({
+      const input = {
         currency,
         expectedTotal: quoteState.quote.total,
         promoCode: quoteState.quote.promoCode,
@@ -91,20 +97,18 @@ export function CheckoutPage() {
         })),
         ...(notes ? { notes } : {}),
         marketingOptIn: formData.get("marketingOptIn") === "on",
-      });
+      };
+      const checkoutKey = await getAttemptKey(input);
+      const order = await createCheckoutOrder({ ...input, checkoutKey });
+      rememberOrder(order.id, cartItems);
       const session = await createCheckoutSession(order.id, email);
-
-      window.sessionStorage.setItem(
-        pendingCheckoutStorageKey,
-        JSON.stringify({ orderId: order.id, email, sessionId: session.id }),
-      );
-
       if (!session.url) {
         throw new Error("Stripe did not return a checkout link.");
       }
 
       window.location.assign(session.url);
     } catch (error) {
+      if (error instanceof CheckoutError && error.code === "CHECKOUT_CONFLICT") discardAttempt();
       setCheckoutError(error instanceof Error ? error.message : "Unable to start checkout. Please try again.");
       setIsSubmitting(false);
       quoteState.retry();
@@ -113,11 +117,7 @@ export function CheckoutPage() {
 
   return (
     <div className="page section-pad">
-      <PageMeta
-        title="Secure Checkout"
-        path="/checkout"
-        description="Complete secure checkout for selected SEKANAE accessories with international shipping."
-      />
+      <PageMeta path="/checkout" />
       <div className="checkout-layout">
         <section className="checkout-form">
           <h1>Secure Checkout</h1>
@@ -133,7 +133,7 @@ export function CheckoutPage() {
               <Link to="/shop" className="primary-button">Shop the collection</Link>
             </div>
           ) : (
-          <form onSubmit={handleCheckoutSubmit}>
+          <form id="delivery-form" onSubmit={handleCheckoutSubmit}>
             {customerAccount ? <div className="checkout-account-status" role="status">
               <div>
                 <strong>Signed in as {customerAccount.firstName} {customerAccount.lastName}</strong>
@@ -168,25 +168,20 @@ export function CheckoutPage() {
               <CustomSelect
                 label="Country / Region"
                 name="country"
-                defaultValue="United States"
-                options={[
-                  "United States",
-                  "United Kingdom",
-                  "Nigeria",
-                  "United Arab Emirates",
-                  "France",
-                  "Singapore",
-                ]}
+                required
+                autoComplete="country-name"
+                defaultValue=""
+                options={["", ...destinations.map(({ name }) => name)].map((value) => ({ value, label: value || "Select country" }))}
               />
               <label>First name<input key={`first-${customerAccount?.email ?? "guest"}`} name="firstName" required defaultValue={customerAccount?.firstName ?? ""} autoComplete="given-name" /></label>
               <label>Last name<input key={`last-${customerAccount?.email ?? "guest"}`} name="lastName" required defaultValue={customerAccount?.lastName ?? ""} autoComplete="family-name" /></label>
-              <label>Phone<input name="phone" type="tel" autoComplete="tel" placeholder="For delivery updates" /></label>
+              <label>Phone (optional)<input name="phone" type="tel" autoComplete="tel" placeholder="For delivery updates" /></label>
               <label className="wide">Address<input name="addressLine1" required autoComplete="address-line1" /></label>
-              <label className="wide">Apartment, suite, or delivery note<input name="addressLine2" autoComplete="address-line2" /></label>
+              <label className="wide">Apartment, suite, or delivery note (optional)<input name="addressLine2" autoComplete="address-line2" /></label>
               <label>City<input name="city" required autoComplete="address-level2" /></label>
-              <label>State / Region<input name="region" autoComplete="address-level1" /></label>
-              <label>Postal code<input name="postalCode" autoComplete="postal-code" /></label>
-              <label className="wide">Order note<textarea name="notes" placeholder="Delivery preferences, engraving notes, or timing requests" /></label>
+              <label>State / Region (optional)<input name="region" autoComplete="address-level1" /></label>
+              <label>Postal code (optional)<input name="postalCode" autoComplete="postal-code" /></label>
+              <label className="wide">Order note (optional)<textarea name="notes" placeholder="Delivery preferences, engraving notes, or timing requests" /></label>
             </div>
             <h2>Payment</h2>
             <div className="stripe-handoff">
@@ -200,10 +195,6 @@ export function CheckoutPage() {
               <input name="marketingOptIn" type="checkbox" />
               Send me collection notes and early access updates.
             </label>
-            {checkoutError && <p className="api-status api-status-error" role="alert">{checkoutError}</p>}
-            <button className="primary-button" type="submit" disabled={isSubmitting || !quoteState.quote?.canCheckout}>
-              {isSubmitting ? "Preparing secure payment..." : "Continue to secure payment"}
-            </button>
           </form>
           )}
         </section>
@@ -212,6 +203,12 @@ export function CheckoutPage() {
           {hasCartItems && <PromoCodeField quote={quoteState.quote} loading={quoteState.loading} disabled={isSubmitting} />}
           {hasCartItems ? <QuoteSummary {...quoteState} /> : <p className="summary-note">Add a piece to see delivery and payment options.</p>}
           {hasGiftWrap && <div><span>Gift packaging</span><strong>Included by request</strong></div>}
+          {hasCartItems && <>
+            {checkoutError && <p className="api-status api-status-error" role="alert">{checkoutError}</p>}
+            <button className="primary-button" form="delivery-form" type="submit" disabled={isSubmitting || !quoteState.quote?.canCheckout}>
+              {isSubmitting ? "Preparing secure payment..." : "Continue to secure payment"}
+            </button>
+          </>}
         </aside>
       </div>
     </div>

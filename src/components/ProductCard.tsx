@@ -9,19 +9,22 @@ import { ProductImage } from "./ProductImage";
 
 type ProductCardProps = {
   product: Product;
-  onQuickView?: (product: Product) => void;
+  onQuickView?: (selection: { id: string; color: string }) => void;
 };
 
 export function ProductCard({ product, onQuickView }: ProductCardProps) {
   const { currency, exchangeRates, addToCart, toggleWishlist, isWishlisted } = useStore();
-  const [selectedColor, setSelectedColor] = useState(product.colors[0]);
+  const [choice, setSelectedColor] = useState("");
+  const selectedColor = product.colors.includes(choice) ? choice : product.colors[0] ?? "Default";
+  const productUrl = `/product/${product.slug}` + (product.colors.length > 1 ? `?color=${encodeURIComponent(selectedColor)}` : "");
 
   return (
     <article className="product-card">
-      <Link to={`/product/${product.slug}`} className="product-image-link" aria-label={product.name}>
+      <Link to={productUrl} className="product-image-link">
         <ProductImage
           images={product.images}
           alt={product.name}
+          sizes="(max-width: 359px) 90vw, (max-width: 1180px) 46vw, 24vw"
           decoding="async"
           loading="lazy"
         />
@@ -33,11 +36,12 @@ export function ProductCard({ product, onQuickView }: ProductCardProps) {
         <div>
           <p className="microcopy">{product.category}</p>
           <h3>
-            <Link to={`/product/${product.slug}`}>{product.name}</Link>
+            <Link to={productUrl}>{product.name}</Link>
           </h3>
           <p>{formatMoney(product.price, currency, exchangeRates)}</p>
         </div>
-        <div className="swatches" aria-label={`${product.name} colors`}>
+        <div className="swatches" role="group" aria-label={`${product.name} colors`}>
+          {product.colors.length > 0 && <span className="swatch-label">{selectedColor}</span>}
           {product.colors.map((color) => (
             <button
               key={color}
@@ -45,23 +49,24 @@ export function ProductCard({ product, onQuickView }: ProductCardProps) {
               title={`Select ${color}`}
               aria-label={`Select ${color}`}
               aria-pressed={selectedColor === color}
-              className={getSwatchClassName(color)}
-              style={getSwatchStyle(color)}
+              className="swatch-button"
               onClick={() => setSelectedColor(color)}
-            />
+            >
+              <span className={getSwatchClassName(color)} style={getSwatchStyle(color)} />
+            </button>
           ))}
         </div>
       </div>
       <div className="product-actions">
-        <button type="button" disabled={product.stock < 1} onClick={() => addToCart(product.id, selectedColor)}>
+        <button type="button" aria-label={`${product.stock < 1 ? "Sold out" : "Add"} ${product.name}, ${selectedColor}`} disabled={product.stock < 1} onClick={() => addToCart(product.id, selectedColor)}>
           <ShoppingBag size={16} />
-          {product.stock < 1 ? "Sold out" : "Add"}
+          <span>{product.stock < 1 ? "Sold out" : "Add"}</span>
         </button>
-        <button type="button" onClick={() => toggleWishlist(product.id)} aria-pressed={isWishlisted(product.id)}>
+        <button type="button" aria-label={`Save ${product.name}`} onClick={() => toggleWishlist(product.id)} aria-pressed={isWishlisted(product.id)}>
           <Heart size={16} fill={isWishlisted(product.id) ? "currentColor" : "none"} />
           <span>Save</span>
         </button>
-        {onQuickView ? <button type="button" onClick={() => onQuickView(product)}><Eye size={16} /><span>View</span></button> : <Link to={`/product/${product.slug}`}><Eye size={16} /><span>View</span></Link>}
+        {onQuickView ? <button type="button" aria-label={`View ${product.name} in Quick view`} onClick={() => onQuickView({ id: product.id, color: selectedColor })}><Eye size={16} /><span>View</span></button> : <Link to={productUrl} aria-label={`View ${product.name}`}><Eye size={16} /><span>View</span></Link>}
       </div>
     </article>
   );

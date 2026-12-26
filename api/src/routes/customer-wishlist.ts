@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
+import { sessionCookie } from "../auth/browser.js";
 import { ok } from "../http.js";
 import { listCustomerWishlistFromDatabase, replaceCustomerWishlistInDatabase } from "../repositories/customer-wishlist-repository.js";
 import { CustomerAuthServiceError, getCustomerSession } from "../services/customer-auth-service.js";
@@ -9,6 +10,8 @@ const wishlistBodySchema = z.object({
 });
 
 function tokenFromRequest(request: FastifyRequest) {
+  const cookie = sessionCookie(request, "customer");
+  if (cookie) return cookie;
   const authorization = request.headers.authorization;
 
   if (!authorization?.startsWith("Bearer ")) {

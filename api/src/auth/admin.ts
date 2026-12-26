@@ -1,15 +1,14 @@
 import crypto from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { config } from "../config.js";
-import { hasDatabase } from "../db/pool.js";
+import { sessionCookie } from "./browser.js";
+import { getPool, hasDatabase } from "../db/pool.js";
 import { getAdminPasswordOverrideHash } from "../repositories/security-repository.js";
 
 type AdminAuthResult =
   | {
       ok: true;
-      token: string;
       email: string;
-      expiresAt: string;
     }
   | {
       ok: false;
@@ -18,14 +17,6 @@ type AdminAuthResult =
       message: string;
     };
 
-type AdminSessionPayload = {
-  sub: "admin";
-  email: string;
-  iat: number;
-  exp: number;
-};
-
-const adminSessionPrefix = "sekanae_admin_session";
 const passwordHashAlgorithm = "pbkdf2_sha256";
 
 function getAdminLoginEmail() {
@@ -43,53 +34,21 @@ function safeEqual(value: string, expected: string) {
   return valueBuffer.length === expectedBuffer.length && crypto.timingSafeEqual(valueBuffer, expectedBuffer);
 }
 
-function sign(value: string) {
-  if (!config.ADMIN_API_KEY) return undefined;
-  return crypto.createHmac("sha256", config.ADMIN_API_KEY).update(value).digest("base64url");
+function digest(token: string) {
+  return crypto.createHash("sha256").update(token).digest("hex");
 }
 
-function createAdminSessionToken(email: string) {
-  const issuedAt = Math.floor(Date.now() / 1000);
-  const expiresAt = issuedAt + config.ADMIN_SESSION_TTL_SECONDS;
-  const payload: AdminSessionPayload = {
-    sub: "admin",
-    email,
-    iat: issuedAt,
-    exp: expiresAt,
-  };
-  const payloadPart = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  const signature = sign(payloadPart);
-
-  if (!signature) return undefined;
-
-  return {
-    token: `${adminSessionPrefix}.${payloadPart}.${signature}`,
-    expiresAt: new Date(expiresAt * 1000).toISOString(),
-  };
+export async function issueAdminSession(email: string) {
+  const token = crypto.randomBytes(32).toString("base64url");
+  const expiresAt = new Date(Date.now() + config.ADMIN_SESSION_TTL_SECONDS * 1000);
+  await getPool().query("delete from admin_sessions where expires_at <= now()");
+  await getPool().query("insert into admin_sessions(token_hash, email, expires_at) values ($1, $2, $3)", [digest(token), email, expiresAt]);
+  return { token, expiresAt: expiresAt.toISOString() };
 }
 
-function verifyAdminSessionToken(token: string) {
-  const [prefix, payloadPart, signature] = token.split(".");
-
-  if (prefix !== adminSessionPrefix || !payloadPart || !signature) {
-    return false;
-  }
-
-  const expectedSignature = sign(payloadPart);
-
-  if (!expectedSignature || !safeEqual(signature, expectedSignature)) {
-    return false;
-  }
-
-  try {
-    const payload = JSON.parse(Buffer.from(payloadPart, "base64url").toString("utf8")) as Partial<AdminSessionPayload>;
-    const expectedEmail = getAdminLoginEmail();
-    const now = Math.floor(Date.now() / 1000);
-
-    return payload.sub === "admin" && payload.email === expectedEmail && typeof payload.exp === "number" && payload.exp > now;
-  } catch {
-    return false;
-  }
+export async function revokeAdminSession(request: FastifyRequest) {
+  const token = sessionCookie(request, "admin");
+  if (token) await getPool().query("delete from admin_sessions where token_hash = $1", [digest(token)]);
 }
 
 function verifyPasswordHash(password: string, storedHash: string) {
@@ -106,15 +65,8 @@ function verifyPasswordHash(password: string, storedHash: string) {
 
 async function verifyAdminPassword(password: string) {
   if (hasDatabase()) {
-    try {
-      const overrideHash = await getAdminPasswordOverrideHash();
-
-      if (overrideHash) {
-        return verifyPasswordHash(password, overrideHash);
-      }
-    } catch {
-      // Fall back to the env-based hash if the override table has not been migrated yet.
-    }
+    const overrideHash = await getAdminPasswordOverrideHash();
+    if (overrideHash) return verifyPasswordHash(password, overrideHash);
   }
 
   if (config.ADMIN_PASSWORD_HASH) {
@@ -138,65 +90,26 @@ export function createAdminPasswordHash(password: string) {
   return `${passwordHashAlgorithm}$${iterations}$${salt}$${hash}`;
 }
 
-function getAdminAuthError(request: FastifyRequest) {
-  if (!config.ADMIN_API_KEY) {
-    const statusCode = config.NODE_ENV === "production" ? 500 : 401;
+async function getAdminAuthError(request: FastifyRequest) {
+  const auth = request.headers.authorization;
+  if (config.ADMIN_API_KEY && auth?.startsWith("Bearer ") && safeEqual(auth.slice(7), config.ADMIN_API_KEY)) return;
 
-    return {
-      statusCode,
-      error: {
-        code: "ADMIN_API_KEY_REQUIRED",
-        message: "Set ADMIN_API_KEY before using admin APIs.",
-      },
-    };
+  const token = sessionCookie(request, "admin");
+  if (token && hasDatabase()) {
+    const session = await getPool().query(
+      "select 1 from admin_sessions where token_hash = $1 and email = $2 and expires_at > now()",
+      [digest(token), getAdminLoginEmail()],
+    );
+    if (session.rowCount) return;
   }
 
-  const authHeader = request.headers.authorization;
-  const token = authHeader?.startsWith("Bearer ") ? authHeader.slice("Bearer ".length) : undefined;
-
-  if (!token || (!safeEqual(token, config.ADMIN_API_KEY) && !verifyAdminSessionToken(token))) {
-    return {
-      statusCode: 401,
-      error: {
-        code: "UNAUTHORIZED",
-        message: "A valid admin API token is required.",
-      },
-    };
-  }
-
-  return undefined;
+  return { statusCode: 401, error: { code: "UNAUTHORIZED", message: "Sign in to continue." } };
 }
 
-export function getAdminActorEmail(request: FastifyRequest) {
-  const authHeader = request.headers.authorization;
-  const token = authHeader?.startsWith("Bearer ") ? authHeader.slice("Bearer ".length) : undefined;
-
-  if (!token) return getAdminLoginEmail();
-  if (config.ADMIN_API_KEY && safeEqual(token, config.ADMIN_API_KEY)) return getAdminLoginEmail();
-
-  const [prefix, payloadPart, signature] = token.split(".");
-
-  if (prefix !== adminSessionPrefix || !payloadPart || !signature) return getAdminLoginEmail();
-  if (!verifyAdminSessionToken(token)) return getAdminLoginEmail();
-
-  try {
-    const payload = JSON.parse(Buffer.from(payloadPart, "base64url").toString("utf8")) as Partial<AdminSessionPayload>;
-    return payload.email ?? getAdminLoginEmail();
-  } catch {
-    return getAdminLoginEmail();
-  }
-}
+// All authorized requests currently belong to the one configured studio account.
+export const getAdminActorEmail: (request: FastifyRequest) => string | undefined = getAdminLoginEmail;
 
 export async function authenticateAdminCredentials(email: string, password: string): Promise<AdminAuthResult> {
-  if (!config.ADMIN_API_KEY) {
-    return {
-      ok: false,
-      statusCode: config.NODE_ENV === "production" ? 500 : 401,
-      code: "ADMIN_API_KEY_REQUIRED",
-      message: "Set ADMIN_API_KEY before using admin APIs.",
-    };
-  }
-
   const expectedEmail = getAdminLoginEmail();
 
   if (!expectedEmail || (!config.ADMIN_PASSWORD_HASH && !config.ADMIN_PASSWORD)) {
@@ -217,27 +130,11 @@ export async function authenticateAdminCredentials(email: string, password: stri
     };
   }
 
-  const session = createAdminSessionToken(expectedEmail);
-
-  if (!session) {
-    return {
-      ok: false,
-      statusCode: 500,
-      code: "ADMIN_SESSION_FAILED",
-      message: "Unable to create an admin session.",
-    };
-  }
-
-  return {
-    ok: true,
-    token: session.token,
-    email: expectedEmail,
-    expiresAt: session.expiresAt,
-  };
+  return { ok: true, email: expectedEmail };
 }
 
 export async function requireAdminToken(request: FastifyRequest, reply: FastifyReply) {
-  const authError = getAdminAuthError(request);
+  const authError = await getAdminAuthError(request);
 
   if (authError) {
     reply.status(authError.statusCode).send({ error: authError.error });
@@ -245,7 +142,7 @@ export async function requireAdminToken(request: FastifyRequest, reply: FastifyR
 }
 
 export async function requireAdmin(request: FastifyRequest, reply: FastifyReply) {
-  const authError = getAdminAuthError(request);
+  const authError = await getAdminAuthError(request);
 
   if (authError) {
     return reply.status(authError.statusCode).send({ error: authError.error });

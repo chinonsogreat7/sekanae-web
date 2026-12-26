@@ -9,7 +9,7 @@ const apiBaseUrl = getApiBaseUrl();
 export function ClientCarePage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [topic, setTopic] = useState("Product guidance");
+  const [topic, setTopic] = useState(() => new URLSearchParams(window.location.search).get("topic") === "order" ? "Orders and payments" : "Product guidance");
   const [message, setMessage] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -38,13 +38,7 @@ export function ClientCarePage() {
       setMessage("");
       setStatus("Your request has been received. Client Care will reply by email.");
     } catch {
-      const mailto = `mailto:care@sekanae.co?subject=${encodeURIComponent(`SEKANAE concierge request: ${topic}`)}&body=${encodeURIComponent(
-        `Name: ${name}\nEmail: ${email}\nTopic: ${topic}\n\n${message}`
-      )}`;
-      setStatus("We could not send this automatically. Please email care@sekanae.co or use the prepared email link below.");
-      window.setTimeout(() => {
-        window.location.href = mailto;
-      }, 250);
+      setStatus("We couldn’t send your request. Try again or email care@sekanae.co.");
     } finally {
       setIsSubmitting(false);
     }
@@ -52,11 +46,7 @@ export function ClientCarePage() {
 
   return (
     <div className="page">
-      <PageMeta
-        title="Client Care"
-        path="/client-care"
-        description="Contact SEKANAE Client Care for product guidance, shipping, returns, gift packaging, and Bridal Atelier preview requests."
-      />
+      <PageMeta path="/client-care" />
       <section className="page-hero care-hero">
         <div>
           <h1>Client Care</h1>
@@ -90,6 +80,7 @@ export function ClientCarePage() {
             onChange={setTopic}
             options={[
               "Product guidance",
+              "Orders and payments",
               "Shipping and returns",
               "Gift packaging",
               "Bridal Atelier preview",
@@ -108,7 +99,7 @@ export function ClientCarePage() {
           <button className="primary-button" type="submit" disabled={isSubmitting}>
             {isSubmitting ? "Sending" : "Send request"}
           </button>
-          {status && <p className="form-status">{status}</p>}
+          {status && <p className="form-status" role="status">{status}</p>}
         </form>
       </section>
     </div>

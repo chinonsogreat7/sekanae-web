@@ -1,3 +1,4 @@
+import { sessionFetch } from "./session";
 import { getApiBaseUrl } from "./config";
 
 type ApiResponse<TData> = {
@@ -20,21 +21,16 @@ async function parseWishlistResponse(response: Response): Promise<WishlistPayloa
   return payload.data;
 }
 
-export async function getCustomerWishlist(token: string) {
-  const response = await fetch(`${apiBaseUrl}/api/customer/wishlist`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  });
+export async function getCustomerWishlist() {
+  const response = await sessionFetch(`${apiBaseUrl}/api/customer/wishlist`);
 
   return parseWishlistResponse(response);
 }
 
-export async function replaceCustomerWishlist(token: string, productIds: string[]) {
-  const response = await fetch(`${apiBaseUrl}/api/customer/wishlist`, {
+export async function replaceCustomerWishlist(productIds: string[]) {
+  const response = await sessionFetch(`${apiBaseUrl}/api/customer/wishlist`, {
     method: "PUT",
     headers: {
-      Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ productIds }),

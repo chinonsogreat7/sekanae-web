@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { sessionCookie, setSessionCookie } from "../auth/browser.js";
 import { ok } from "../http.js";
 import {
   CustomerAuthServiceError,
@@ -26,10 +27,6 @@ const requestCodeSchema = z.object({
 const verifyCodeSchema = z.object({
   email: z.string().email(),
   code: z.string().regex(/^\d{6}$/),
-});
-
-const tokenBodySchema = z.object({
-  token: z.string().min(20),
 });
 
 function authError(error: CustomerAuthServiceError) {
@@ -86,7 +83,11 @@ export async function registerCustomerAuthRoutes(app: FastifyInstance) {
   }, async (request, reply) => {
     try {
       const payload = verifyCodeSchema.parse(request.body);
-      return ok(await verifyCustomerLoginCode(payload));
+      const { token, customer, expiresAt } = await verifyCustomerLoginCode(payload);
+      const previous = sessionCookie(request, "customer");
+      if (previous) await signOutCustomerSession(previous);
+      setSessionCookie(reply, "customer", token);
+      return ok({ customer, expiresAt });
     } catch (error) {
       if (error instanceof CustomerAuthServiceError) {
         return reply.status(error.statusCode).send(authError(error));
@@ -100,18 +101,13 @@ export async function registerCustomerAuthRoutes(app: FastifyInstance) {
     schema: {
       tags: ["Customer Auth"],
       summary: "Validate customer session",
-      body: {
-        type: "object",
-        required: ["token"],
-        properties: {
-          token: { type: "string", minLength: 20 },
-        },
-      },
     },
   }, async (request, reply) => {
     try {
-      const { token } = tokenBodySchema.parse(request.body);
-      return ok(await getCustomerSession(token));
+      const token = sessionCookie(request, "customer");
+      if (!token) return reply.status(401).send({ error: { code: "SESSION_NOT_FOUND", message: "Sign in to continue." } });
+      const { customer, expiresAt } = await getCustomerSession(token);
+      return ok({ customer, expiresAt });
     } catch (error) {
       if (error instanceof CustomerAuthServiceError) {
         return reply.status(error.statusCode).send(authError(error));
@@ -125,17 +121,11 @@ export async function registerCustomerAuthRoutes(app: FastifyInstance) {
     schema: {
       tags: ["Customer Auth"],
       summary: "Sign out customer session",
-      body: {
-        type: "object",
-        required: ["token"],
-        properties: {
-          token: { type: "string", minLength: 20 },
-        },
-      },
     },
-  }, async (request) => {
-    const { token } = tokenBodySchema.parse(request.body);
-    await signOutCustomerSession(token);
+  }, async (request, reply) => {
+    const token = sessionCookie(request, "customer");
+    if (token) await signOutCustomerSession(token);
+    setSessionCookie(reply, "customer");
     return ok({ signedOut: true });
   });
 }
