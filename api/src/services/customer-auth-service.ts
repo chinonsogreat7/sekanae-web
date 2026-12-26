@@ -145,7 +145,9 @@ export async function verifyCustomerLoginCode(input: { email: string; code: stri
     throw new CustomerAuthServiceError("CODE_INVALID", "The code is incorrect.", 401);
   }
 
-  await consumeCustomerLoginCode(codeRecord.id);
+  if (!await consumeCustomerLoginCode(codeRecord.id)) {
+    throw new CustomerAuthServiceError("CODE_NOT_FOUND", "Request a new sign-in code.", 404);
+  }
 
   let profile = await getCustomerProfileByEmail(email);
 

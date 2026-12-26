@@ -20,6 +20,8 @@ const migrationFiles = [
   "015_saved_carts.sql",
   "016_promo_codes.sql",
   "017_admin_saved_work.sql",
+  "018_checkout_attempts.sql",
+  "019_admin_sessions.sql",
 ];
 
 async function migrate() {

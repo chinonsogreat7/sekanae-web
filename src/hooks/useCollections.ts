@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { getApiBaseUrl } from "../api/config";
+import { getCollections } from "../api/client";
 import { catalogChangedEvent, catalogChangedStorageKey } from "../api/catalog-events";
 import type { Collection } from "../data/catalog";
 
@@ -26,16 +26,13 @@ export function useCollections() {
     };
   }, []);
   useEffect(() => {
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 10000);
     let current = true;
     setLoading(true); setError(false);
-    fetch(`${getApiBaseUrl()}/api/collections`, { signal: controller.signal, cache: "no-store" })
-      .then(async response => { if (!response.ok) throw new Error("Collection unavailable"); return response.json() as Promise<{ data: Collection[] }>; })
-      .then(({ data }) => { if (current) setCollections(data); })
+    getCollections()
+      .then(items => { if (current) setCollections(items); })
       .catch(() => { if (current) { setCollections([]); setError(true); } })
-      .finally(() => { window.clearTimeout(timeout); if (current) setLoading(false); });
-    return () => { current = false; window.clearTimeout(timeout); controller.abort(); };
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
   }, [pathname, attempt]);
   return { collections, loading, error, retry: () => setAttempt(value => value + 1) };
 }

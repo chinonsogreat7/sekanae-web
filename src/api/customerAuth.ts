@@ -1,3 +1,4 @@
+import { sessionFetch } from "./session";
 import { getApiBaseUrl } from "./config";
 
 type ApiResponse<TData> = {
@@ -18,7 +19,6 @@ export type CustomerAuthProfile = {
 };
 
 export type CustomerAuthSession = {
-  token: string;
   expiresAt: string;
   customer: CustomerAuthProfile;
 };
@@ -50,7 +50,7 @@ async function parseApiResponse<TData>(response: Response): Promise<TData> {
 }
 
 export async function requestCustomerCode(input: RequestCustomerCodeInput) {
-  const response = await fetch(`${apiBaseUrl}/api/customer/auth/request-code`, {
+  const response = await sessionFetch(`${apiBaseUrl}/api/customer/auth/request-code`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -62,7 +62,7 @@ export async function requestCustomerCode(input: RequestCustomerCodeInput) {
 }
 
 export async function verifyCustomerCode(input: { email: string; code: string }) {
-  const response = await fetch(`${apiBaseUrl}/api/customer/auth/verify-code`, {
+  const response = await sessionFetch(`${apiBaseUrl}/api/customer/auth/verify-code`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -73,25 +73,17 @@ export async function verifyCustomerCode(input: { email: string; code: string })
   return parseApiResponse<CustomerAuthSession>(response);
 }
 
-export async function validateCustomerSession(token: string) {
-  const response = await fetch(`${apiBaseUrl}/api/customer/auth/session`, {
+export async function validateCustomerSession() {
+  const response = await sessionFetch(`${apiBaseUrl}/api/customer/auth/session`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ token }),
   });
 
   return parseApiResponse<CustomerAuthSession>(response);
 }
 
-export async function signOutCustomerSession(token: string) {
-  const response = await fetch(`${apiBaseUrl}/api/customer/auth/sign-out`, {
+export async function signOutCustomerSession() {
+  const response = await sessionFetch(`${apiBaseUrl}/api/customer/auth/sign-out`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ token }),
   });
 
   return parseApiResponse<{ signedOut: boolean }>(response);

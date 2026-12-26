@@ -199,10 +199,12 @@ export async function incrementCustomerLoginCodeAttempts(id: string) {
 
 export async function consumeCustomerLoginCode(id: string) {
   const pool = getPool();
-  await pool.query(
-    `update customer_login_codes set consumed_at = now() where id = $1`,
+  const result = await pool.query(
+    `update customer_login_codes set consumed_at = now()
+     where id = $1 and consumed_at is null and expires_at > now() and attempts < 5`,
     [id],
   );
+  return result.rowCount === 1;
 }
 
 export async function insertCustomerSession(input: { email: string; tokenHash: string; expiresAt: Date }) {

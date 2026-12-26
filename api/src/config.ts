@@ -9,7 +9,7 @@ if ((!process.env.NODE_ENV || process.env.NODE_ENV === "development") && existsS
 }
 
 const defaultWebOrigin = process.env.WEB_ORIGIN
-  ?? (process.env.NODE_ENV === "production" ? "https://sekanae.co" : "http://localhost:5174");
+  ?? (process.env.NODE_ENV === "production" ? "https://sekanae.co" : "http://localhost:5173");
 
 const rawEnv = {
   ...process.env,
@@ -20,6 +20,7 @@ const rawEnv = {
 };
 
 const envSchema = z.object({
+  CROSS_SITE_COOKIES: z.enum(["true", "false"]).default("false").transform(value => value === "true"),
   API_HOST: z.string().default("0.0.0.0"),
   API_PORT: z.coerce.number().int().positive().default(4000),
   API_PUBLIC_URL: z.string().url().default("http://localhost:4000"),

@@ -1,6 +1,9 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { authenticateAdminCredentials, requireAdminToken } from "../auth/admin.js";
+import { setSessionCookie } from "../auth/browser.js";
+import { hasDatabase } from "../db/pool.js";
+import { issueAdminSession, revokeAdminSession, authenticateAdminCredentials, requireAdminToken } from "../auth/admin.js";
+import { openApiSchemas } from "../openapi/schemas.js";
 import { ok } from "../http.js";
 
 const adminLoginSchema = z.object({
@@ -14,7 +17,7 @@ export async function registerAdminAuthRoutes(app: FastifyInstance) {
     schema: {
       tags: ["Admin"],
       summary: "Validate admin session",
-      description: "Validates the admin bearer token without requiring database access.",
+      description: "Validates the admin session or server API key.",
       security: [{ bearerAuth: [] }],
       response: {
         200: {
@@ -38,7 +41,7 @@ export async function registerAdminAuthRoutes(app: FastifyInstance) {
     schema: {
       tags: ["Admin"],
       summary: "Create admin session",
-      description: "Validates admin email and password credentials and returns a short-lived admin session token.",
+      description: "Validates admin email and password credentials and sets an HttpOnly session cookie.",
       body: {
         type: "object",
         required: ["email", "password"],
@@ -54,44 +57,18 @@ export async function registerAdminAuthRoutes(app: FastifyInstance) {
           properties: {
             data: {
               type: "object",
-              required: ["authenticated", "token", "email", "expiresAt"],
+              required: ["authenticated", "email", "expiresAt"],
               properties: {
                 authenticated: { type: "boolean" },
-                token: { type: "string" },
                 email: { type: "string" },
                 expiresAt: { type: "string" },
               },
             },
           },
         },
-        401: {
-          type: "object",
-          required: ["error"],
-          properties: {
-            error: {
-              type: "object",
-              required: ["code", "message"],
-              properties: {
-                code: { type: "string" },
-                message: { type: "string" },
-              },
-            },
-          },
-        },
-        500: {
-          type: "object",
-          required: ["error"],
-          properties: {
-            error: {
-              type: "object",
-              required: ["code", "message"],
-              properties: {
-                code: { type: "string" },
-                message: { type: "string" },
-              },
-            },
-          },
-        },
+        401: openApiSchemas.error,
+        503: openApiSchemas.error,
+        500: openApiSchemas.error,
       },
     },
   }, async (request, reply) => {
@@ -107,11 +84,22 @@ export async function registerAdminAuthRoutes(app: FastifyInstance) {
       });
     }
 
+    if (!hasDatabase()) {
+      return reply.status(503).send({ error: { code: "DATABASE_REQUIRED", message: "Admin sign-in requires a database." } });
+    }
+    await revokeAdminSession(request);
+    const session = await issueAdminSession(result.email);
+    setSessionCookie(reply, "admin", session.token);
     return ok({
       authenticated: true,
-      token: result.token,
       email: result.email,
-      expiresAt: result.expiresAt,
+      expiresAt: session.expiresAt,
     });
+  });
+
+  app.delete("/admin/session", async (request, reply) => {
+    await revokeAdminSession(request);
+    setSessionCookie(reply, "admin");
+    return ok({ signedOut: true });
   });
 }

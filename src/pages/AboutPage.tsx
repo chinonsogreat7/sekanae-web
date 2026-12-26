@@ -1,13 +1,10 @@
+import { ProductImage } from "../components/ProductImage";
 import { PageMeta } from "../components/PageMeta";
 
 export function AboutPage() {
   return (
     <div className="page">
-      <PageMeta
-        title="Our World"
-        path="/about"
-        description="Discover the SEKANAE world: refined accessories shaped by craft, culture, movement, and modern ceremony."
-      />
+      <PageMeta path="/about" />
       <section className="about-hero">
         <div>
           <h1>A refined accessories maison for women in motion.</h1>
@@ -17,8 +14,9 @@ export function AboutPage() {
             calendars, cities, and ceremonies.
           </p>
         </div>
-        <img
-          src="https://images.unsplash.com/photo-1487412720507-e7ab37603c6f?auto=format&fit=crop&w=1200&q=85"
+        <ProductImage
+          images={["https://images.unsplash.com/photo-1487412720507-e7ab37603c6f?auto=format&fit=crop&w=1200&q=85"]}
+          sizes="(max-width: 820px) 100vw, 50vw"
           alt="SEKANAE editorial portrait"
         />
       </section>

@@ -30,7 +30,7 @@ export type StoreContextValue = {
   cartProducts: Array<CartItem & { product: Product }>;
   cartCount: number;
   subtotal: number;
-  addToCart: (productId: string, color?: string) => void;
+  addToCart: (productId: string, color: string) => void;
   removeFromCart: (productId: string, color?: string) => void;
   updateQuantity: (productId: string, quantity: number, color?: string) => void;
   toggleGiftWrap: (productId: string, color?: string) => void;

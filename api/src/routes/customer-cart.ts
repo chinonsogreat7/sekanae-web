@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
+import { sessionCookie } from "../auth/browser.js";
 import { ok } from "../http.js";
 import {
   clearCustomerCartInDatabase,
@@ -22,6 +23,8 @@ const cartBodySchema = z.object({
 });
 
 function tokenFromRequest(request: FastifyRequest) {
+  const cookie = sessionCookie(request, "customer");
+  if (cookie) return cookie;
   const authorization = request.headers.authorization;
 
   if (!authorization?.startsWith("Bearer ")) {

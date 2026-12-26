@@ -1,3 +1,4 @@
+import { sessionFetch } from "./session";
 import type { CartItem } from "../context/store-types";
 import type { CurrencyCode } from "../data/catalog";
 import { getApiBaseUrl } from "./config";
@@ -23,35 +24,19 @@ async function parseCartResponse(response: Response): Promise<CustomerCartPayloa
   return payload.data;
 }
 
-export async function getCustomerCart(token: string) {
-  const response = await fetch(`${apiBaseUrl}/api/customer/cart`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  });
+export async function getCustomerCart() {
+  const response = await sessionFetch(`${apiBaseUrl}/api/customer/cart`);
 
   return parseCartResponse(response);
 }
 
-export async function replaceCustomerCart(token: string, currency: CurrencyCode, items: CartItem[]) {
-  const response = await fetch(`${apiBaseUrl}/api/customer/cart`, {
+export async function replaceCustomerCart(currency: CurrencyCode, items: CartItem[]) {
+  const response = await sessionFetch(`${apiBaseUrl}/api/customer/cart`, {
     method: "PUT",
     headers: {
-      Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ currency, items }),
-  });
-
-  return parseCartResponse(response);
-}
-
-export async function clearCustomerCart(token: string) {
-  const response = await fetch(`${apiBaseUrl}/api/customer/cart`, {
-    method: "DELETE",
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
   });
 
   return parseCartResponse(response);

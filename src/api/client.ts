@@ -1,4 +1,4 @@
-import { type Product } from "../data/catalog";
+import { type Collection, type Product } from "../data/catalog";
 import { getApiBaseUrl } from "./config";
 
 type ApiResponse<TData> = {
@@ -26,23 +26,40 @@ export async function getProduct(slug: string): Promise<Product> {
   return readApi<Product>(`/api/products/${encodeURIComponent(slug)}`);
 }
 
-let catalogRequest: Promise<Product[]> | null = null;
-
-export function getProducts(fresh = false): Promise<Product[]> {
-  if (fresh) catalogRequest = null;
-  if (!catalogRequest) {
-    catalogRequest = (async () => {
-      const products: Product[] = [];
-      for (let offset = 0; ; offset += 100) {
-        const page = await readApi<Product[]>(`/api/products?limit=100&offset=${offset}`);
-        products.push(...page);
-        if (page.length < 100) return products;
+// Cache only public catalog reads. Quotes and payment requests always hit the server.
+function sharedRead<T>(read: () => Promise<T>) {
+  let active: Promise<T> | undefined;
+  let expires = 0;
+  return {
+    invalidate() { active = undefined; },
+    get() {
+      if (!active || Date.now() >= expires) {
+        const request = read();
+        active = request;
+        expires = Infinity;
+        void request.then(
+          () => { if (active === request) expires = Date.now() + 30_000; },
+          () => { if (active === request) active = undefined; },
+        );
       }
-    })();
-    const request = catalogRequest;
-    void request.finally(() => {
-      if (catalogRequest === request) catalogRequest = null;
-    }).catch(() => undefined);
+      return active;
+    },
+  };
+}
+
+const catalog = sharedRead(async () => {
+  const products: Product[] = [];
+  for (let offset = 0; ; offset += 100) {
+    const page = await readApi<Product[]>(`/api/products?limit=100&offset=${offset}`);
+    products.push(...page);
+    if (page.length < 100) return products;
   }
-  return catalogRequest;
+});
+
+const collections = sharedRead(() => readApi<Collection[]>("/api/collections"));
+export const getProducts = catalog.get;
+export const getCollections = collections.get;
+export function invalidateCatalog() {
+  catalog.invalidate();
+  collections.invalidate();
 }

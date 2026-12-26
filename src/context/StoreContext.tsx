@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { listenForSignOut, notifySignOut } from "../api/session";
+import { useDialogFocus } from "../hooks/useDialogFocus";
+import { useLocation } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   requestCustomerCode,
   signOutCustomerSession,
   validateCustomerSession,
   verifyCustomerCode,
 } from "../api/customerAuth";
-import { clearCustomerCart, getCustomerCart, replaceCustomerCart } from "../api/customerCart";
+import { getCustomerCart, replaceCustomerCart } from "../api/customerCart";
 import { getCustomerWishlist, replaceCustomerWishlist } from "../api/customerWishlist";
 import { getApiBaseUrl } from "../api/config";
 import { type CurrencyCode, type Product } from "../data/catalog";
@@ -14,7 +17,6 @@ import { StoreContext } from "./store-context";
 import type { AccountNotice, AccountPromptMode, CartItem, CustomerAccount, MarketSettingsResponse, StoreContextValue } from "./store-types";
 import { useCatalog } from "./CatalogContext";
 const cartStorageKey = "sekanae_cart";
-const wishlistStorageKey = "sekanae_wishlist";
 const customerStorageKey = "sekanae_customer_account";
 const customerTokenStorageKey = "sekanae_customer_token";
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -86,11 +88,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     try { window.localStorage.setItem("sekanae_promo_code", JSON.stringify(promoCode)); } catch { /* Keep the code in memory when storage is unavailable. */ }
   }, [promoCode]);
-  const [wishlist, setWishlist] = useState<string[]>(() => readStorage<string[]>(wishlistStorageKey, []));
-  const [customerAccount, setCustomerAccount] = useState<CustomerAccount | null>(() =>
-    readStorage<CustomerAccount | null>(customerStorageKey, null)
-  );
-  const [customerToken, setCustomerToken] = useState<string | null>(() => readStorage<string | null>(customerTokenStorageKey, null));
+  const [wishlist, setWishlist] = useState<string[]>([]);
+  const [customerAccount, setCustomerAccount] = useState<CustomerAccount | null>(null);
+  const onPaymentReturn = useLocation().pathname.replace(/\/+$/, "") === "/checkout/success";
   const [accountPromptReason, setAccountPromptReason] = useState<string | null>(null);
   const [accountPromptMode, setAccountPromptMode] = useState<AccountPromptMode>("create");
   const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -154,63 +154,36 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    window.localStorage.setItem(cartStorageKey, JSON.stringify(cartItems));
+    try { window.localStorage.setItem(cartStorageKey, JSON.stringify(cartItems)); } catch { /* Keep the cart in memory. */ }
   }, [cartItems]);
 
   useEffect(() => {
-    window.localStorage.setItem(wishlistStorageKey, JSON.stringify(wishlist));
-  }, [wishlist]);
+    try {
+      window.localStorage.removeItem("sekanae_wishlist");
+      window.localStorage.removeItem(customerStorageKey);
+      window.localStorage.removeItem(customerTokenStorageKey);
+      window.sessionStorage.removeItem("sekanae_pending_checkout");
+    } catch { /* Session cookies work independently of Web Storage. */ }
+    let active = true;
+    const unsubscribe = listenForSignOut("customer", () => {
+      active = false;
+      clearSignedInState();
+    });
+    void validateCustomerSession().then(({ customer }) => {
+      if (active) setCustomerAccount(current => current ?? customer);
+    }).catch(() => { /* Guests can browse without a session. */ });
+    return () => { active = false; unsubscribe(); };
+  }, []);
 
   useEffect(() => {
-    if (customerAccount) {
-      window.localStorage.setItem(customerStorageKey, JSON.stringify(customerAccount));
-      return;
-    }
-
-    window.localStorage.removeItem(customerStorageKey);
-  }, [customerAccount]);
-
-  useEffect(() => {
-    if (customerToken) {
-      window.localStorage.setItem(customerTokenStorageKey, JSON.stringify(customerToken));
-      return;
-    }
-
-    window.localStorage.removeItem(customerTokenStorageKey);
-  }, [customerToken]);
-
-  useEffect(() => {
-    if (!customerToken) {
-      return undefined;
-    }
-
-    let isCurrent = true;
-
-    validateCustomerSession(customerToken)
-      .then((session) => {
-        if (!isCurrent) return;
-        setCustomerAccount(session.customer);
-      })
-      .catch(() => {
-        if (!isCurrent) return;
-        setCustomerToken(null);
-        setCustomerAccount(null);
-      });
-
-    return () => {
-      isCurrent = false;
-    };
-  }, [customerToken]);
-
-  useEffect(() => {
-    if (!customerToken || !customerEmail) {
+    if (!customerEmail) {
       hydratedCartForEmailRef.current = null;
       return undefined;
     }
 
     let isCurrent = true;
 
-    getCustomerWishlist(customerToken)
+    getCustomerWishlist()
       .then((payload) => {
         if (!isCurrent) return;
 
@@ -218,7 +191,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const mergedWishlist = [...new Set([...payload.productIds, ...items])];
 
           if (!sameStringList(mergedWishlist, payload.productIds)) {
-            void replaceCustomerWishlist(customerToken, mergedWishlist).catch(() => undefined);
+            void replaceCustomerWishlist(mergedWishlist).catch(() => undefined);
           }
 
           return mergedWishlist;
@@ -228,7 +201,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         if (!isCurrent) return;
         setAccountNotice({
           message: "Wishlist sync paused.",
-          detail: "Your saved pieces are still available on this browser.",
+          detail: "Please check your connection and refresh the page.",
           tone: "error",
         });
       });
@@ -236,21 +209,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => {
       isCurrent = false;
     };
-  }, [customerEmail, customerToken]);
+  }, [customerEmail]);
 
   useEffect(() => {
-    if (!customerToken || !customerEmail) {
+    if (!customerEmail) {
       hydratedCartForEmailRef.current = null;
       return undefined;
     }
 
-    if (hydratedCartForEmailRef.current === customerEmail) {
+    if (onPaymentReturn || hydratedCartForEmailRef.current === customerEmail) {
       return undefined;
     }
 
     let isCurrent = true;
 
-    getCustomerCart(customerToken)
+    getCustomerCart()
       .then((payload) => {
         if (!isCurrent) return;
 
@@ -272,19 +245,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return () => {
       isCurrent = false;
     };
-  }, [customerEmail, customerToken]);
+  }, [customerEmail, onPaymentReturn]);
 
   useEffect(() => {
-    if (!customerToken || !customerEmail || hydratedCartForEmailRef.current !== customerEmail) {
+    if (onPaymentReturn || !customerEmail || hydratedCartForEmailRef.current !== customerEmail) {
       return undefined;
     }
 
     const timeout = window.setTimeout(() => {
-      void replaceCustomerCart(customerToken, currency, cartItems).catch(() => undefined);
+      void replaceCustomerCart(currency, cartItems).catch(() => undefined);
     }, 800);
 
     return () => window.clearTimeout(timeout);
-  }, [cartItems, currency, customerEmail, customerToken]);
+  }, [cartItems, currency, customerEmail, onPaymentReturn]);
 
   useEffect(() => {
     if (!accountNotice) {
@@ -320,13 +293,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [wishlist, products],
   );
 
-  function getDefaultColor(productId: string, color?: string) {
-    return color ?? products.find((product) => product.id === productId)?.colors[0] ?? "Default";
-  }
-
-  function addToCart(productId: string, color?: string) {
+  function addToCart(productId: string, selectedColor: string) {
     const product = products.find((candidate) => candidate.id === productId);
-    const selectedColor = getDefaultColor(productId, color);
+    if (!product || product.stock < 1 || (product.colors.length ? !product.colors.includes(selectedColor) : selectedColor !== "Default")) {
+      setAccountNotice({ message: "Please select an available color.", tone: "error" });
+      return;
+    }
     setCartItems((items) => {
       const existing = items.find((item) => item.productId === productId && item.color === selectedColor);
       if (existing) {
@@ -340,7 +312,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
     setAccountNotice({
       message: "Added to cart.",
-      detail: product ? `${product.name} is now in your cart.` : "Your cart has been updated.",
+      detail: [product.name, product.colors.length ? selectedColor : ""].filter(Boolean).join(" · "),
     });
   }
 
@@ -377,19 +349,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     );
   }
 
-  function persistCustomerWishlist(productIds: string[], token = customerToken, showError = true) {
-    if (!token) {
-      return;
-    }
-
-    void replaceCustomerWishlist(token, productIds).catch(() => {
-      if (!showError) {
-        return;
-      }
-
+  function persistCustomerWishlist(productIds: string[]) {
+    if (!customerEmail) return;
+    void replaceCustomerWishlist(productIds).catch(() => {
       setAccountNotice({
         message: "Wishlist sync failed.",
-        detail: "We kept your saved pieces on this browser and will try again later.",
+        detail: "Please check your connection and try again.",
         tone: "error",
       });
     });
@@ -422,13 +387,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return wishlist.includes(productId);
   }
 
-  function clearCart() {
+  const clearCart = useCallback(() => {
     setPromoCode("");
     setCartItems([]);
-    if (customerToken) {
-      void clearCustomerCart(customerToken).catch(() => undefined);
-    }
-  }
+  }, []);
 
   function openAccountPrompt(reason = "Create an account to continue.", mode: AccountPromptMode = "create") {
     setAccountFormError(null);
@@ -545,12 +507,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     try {
       const session = await verifyCustomerCode({ email: pendingAuth.email, code });
-      setCustomerToken(session.token);
+      try {
+        const restored = await validateCustomerSession();
+        if (restored.customer.email !== session.customer.email) throw new Error();
+      } catch {
+        throw new Error("Session unavailable. Allow cookies and request a new code.");
+      }
+      if (customerEmail && customerEmail !== session.customer.email) {
+        setWishlist([]);
+        setCartItems([]);
+        setPromoCode("");
+      }
       setCustomerAccount(session.customer);
       if (pendingWishlistProductId) {
         setWishlist((items) => {
           const nextWishlist = items.includes(pendingWishlistProductId) ? items : [...items, pendingWishlistProductId];
-          persistCustomerWishlist(nextWishlist, session.token);
           return nextWishlist;
         });
         setPendingWishlistProductId(null);
@@ -572,23 +543,34 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  function signOutCustomer() {
-    if (customerAccount) {
-      setAccountNotice({
-        message: "Signed out.",
-        detail: "Your cart stays saved on this browser.",
-      });
+  async function signOutCustomer() {
+    try {
+      await signOutCustomerSession();
+    } catch {
+      setAccountNotice({ message: "Sign out failed.", detail: "Check your connection and try again.", tone: "error" });
+      return;
     }
+    notifySignOut("customer");
+    clearSignedInState();
+  }
 
-    if (customerToken) {
-      void signOutCustomerSession(customerToken);
-    }
-
-    setCustomerToken(null);
+  function clearSignedInState() {
+    setAccountPromptReason(null);
+    setPendingWishlistProductId(null);
+    setAccountNotice({ message: "Signed out.", detail: "Your cart stays saved on this browser." });
+    setAccountDraft({ email: "", firstName: "", lastName: "" });
+    setSignInDraft({ email: "" });
+    setPendingAuth(null);
     setCustomerAccount(null);
     setWishlist([]);
     setIsProfileOpen(false);
   }
+
+  const accountRef = useDialogFocus(Boolean(accountPromptReason), () => setAccountPromptReason(null));
+  const profileRef = useDialogFocus(isProfileOpen && !!customerAccount, () => setIsProfileOpen(false));
+  useEffect(() => {
+    if (accountPromptReason) accountRef.current?.querySelector("input")?.focus();
+  }, [accountPromptMode, accountPromptReason, accountRef]);
 
   const value: StoreContextValue = {
     currency,
@@ -622,13 +604,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     <StoreContext.Provider value={value}>
       {children}
       {accountPromptReason && (
-        <div className="modal-backdrop account-gate-backdrop" role="dialog" aria-modal="true" aria-label="Create your SEKANAE account">
+        <div className="modal-backdrop account-gate-backdrop" role="dialog" aria-modal="true" ref={accountRef} aria-labelledby="account-title">
           <section className="account-gate-panel">
             <button className="icon-button modal-close" type="button" aria-label="Close account prompt" onClick={() => setAccountPromptReason(null)}>
               ×
             </button>
             <p className="microcopy">SEKANAE account</p>
-            <h2>
+            <h2 id="account-title">
               {accountPromptMode === "verify"
                 ? "Enter your code"
                 : accountPromptMode === "sign-in"
@@ -785,13 +767,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         </div>
       )}
       {isProfileOpen && customerAccount && (
-        <div className="modal-backdrop account-gate-backdrop" role="dialog" aria-modal="true" aria-label="SEKANAE profile">
+        <div className="modal-backdrop account-gate-backdrop" role="dialog" aria-modal="true" ref={profileRef} aria-labelledby="profile-title">
           <section className="account-gate-panel account-profile-panel">
             <button className="icon-button modal-close" type="button" aria-label="Close profile" onClick={() => setIsProfileOpen(false)}>
               ×
             </button>
             <p className="microcopy">SEKANAE profile</p>
-            <h2>{customerAccount.firstName}'s account</h2>
+            <h2 id="profile-title">{customerAccount.firstName}'s account</h2>
             <dl className="profile-details">
               <div>
                 <dt>Name</dt>

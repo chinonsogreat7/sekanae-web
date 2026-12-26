@@ -10,11 +10,7 @@ export function BridalPage() {
 
   return (
     <div className="page">
-      <PageMeta
-        title="Bridal Atelier"
-        path="/bridal"
-        description="Preview SEKANAE Bridal Atelier pieces for destination weddings, keepsake gifts, ceremony clutches, and refined accessories."
-      />
+      <PageMeta path="/bridal" />
       <section className="bridal-page-hero">
         <div>
           <h1>The Bridal Atelier is coming soon</h1>

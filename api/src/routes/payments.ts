@@ -13,7 +13,7 @@ const checkoutBodySchema = z.object({
   email: z.string().email(),
 });
 
-const sessionParamsSchema = z.object({
+const sessionBodySchema = z.object({
   sessionId: z.string().min(1),
 });
 
@@ -62,13 +62,19 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     }
   });
 
-  app.post("/checkout-sessions/:sessionId/confirm", {
+  app.post("/checkout/confirm", {
     schema: {
       tags: ["Payments"],
       summary: "Confirm Stripe Checkout Session",
+      body: { type: "object", required: ["sessionId"], properties: { sessionId: { type: "string", minLength: 1, maxLength: 255 } } },
       description: "Verifies a returned Stripe Checkout Session and completes the order if Stripe confirms payment.",
       response: {
-        200: openApiSchemas.orderResponse,
+        200: {
+          type: "object",
+          properties: { data: { type: "object", properties: {
+            id: { type: "string" }, currency: { type: "string" }, total: { type: "number" }, paymentStatus: { type: "string" },
+          } } },
+        },
         404: openApiSchemas.error,
         409: openApiSchemas.error,
         503: openApiSchemas.error,
@@ -76,7 +82,7 @@ export async function registerPaymentRoutes(app: FastifyInstance) {
     },
   }, async (request, reply) => {
     try {
-      const { sessionId } = sessionParamsSchema.parse(request.params);
+      const { sessionId } = sessionBodySchema.parse(request.body);
       return ok(await confirmCheckoutSession(sessionId));
     } catch (error) {
       if (error instanceof PaymentServiceError) {

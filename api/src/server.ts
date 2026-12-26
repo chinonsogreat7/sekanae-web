@@ -30,32 +30,27 @@ import { registerOrderRoutes } from "./routes/orders.js";
 import { registerPaymentRoutes } from "./routes/payments.js";
 import { registerStripeWebhookRoutes } from "./routes/stripe-webhook.js";
 
-const defaultWebOrigins = [
-  "https://sekanae-web.onrender.com",
-  "https://sekanae.co",
-  "https://www.sekanae.co",
-  "http://localhost:5173",
-  "http://localhost:5174",
-];
-
-function getAllowedWebOrigins() {
-  return Array.from(new Set([
-    ...config.WEB_ORIGIN.split(",").map((origin) => origin.trim()).filter(Boolean),
-    ...defaultWebOrigins,
-  ]));
-}
+import { browserPolicy, webOrigins } from "./auth/browser.js";
 
 export async function buildServer() {
   const app = Fastify({
     logger: {
       level: config.NODE_ENV === "production" ? "info" : "debug",
+      serializers: {
+        req: (request) => ({ method: request.method, route: request.routeOptions?.url }),
+      },
+      redact: ["req.headers.authorization", "req.headers.cookie", 'res.headers["set-cookie"]'],
     },
   });
 
   await app.register(cors, {
-    origin: getAllowedWebOrigins(),
+    origin: webOrigins,
+    methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "X-Sekanae-Client", "Authorization"],
     credentials: true,
   });
+
+  app.addHook("onRequest", browserPolicy);
 
   await app.register(swagger, {
     openapi: {
@@ -66,7 +61,7 @@ export async function buildServer() {
       },
       servers: [
         { url: "http://localhost:4000", description: "Local development" },
-        { url: "https://api.sekenae.co", description: "Production" },
+        { url: config.API_PUBLIC_URL, description: "Configured API" },
       ],
       tags: [
         { name: "System", description: "Service status and operational endpoints" },
@@ -99,6 +94,9 @@ export async function buildServer() {
   });
 
   registerErrorHandler(app);
+  app.setNotFoundHandler((_request, reply) => reply.status(404).send({
+    error: { code: "NOT_FOUND", message: "Route not found." },
+  }));
 
   app.get("/health", {
     schema: {

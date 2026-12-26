@@ -1,6 +1,7 @@
+import { createPortal } from "react-dom";
 import { ArrowLeft, ArrowRight, ChevronRight, Heart, Maximize2, PackageCheck, Ruler, ShieldCheck, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ApiError, getProduct } from "../api/client";
 import { PageMeta } from "../components/PageMeta";
 import { ProductCard } from "../components/ProductCard";
@@ -53,7 +54,9 @@ export function ProductPage() {
   const absentFromCatalog = !catalogLoading && !catalogError && !fallbackProduct;
   const unavailable = (isCurrentProduct && notFound) || absentFromCatalog;
   const product = unavailable || !fallbackProduct ? undefined : (apiProduct?.slug === slug ? apiProduct : fallbackProduct);
-  const [selectedColor, setSelectedColor] = useState(product?.colors[0] ?? "Default");
+  const [params, setParams] = useSearchParams();
+  const variant = params.get("color") ?? "";
+  const selectedColor = product?.colors.includes(variant) ? variant : product?.colors[0] ?? "Default";
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [isGalleryOpen, setIsGalleryOpen] = useState(false);
   const galleryRef = useDialogFocus(isGalleryOpen, () => setIsGalleryOpen(false));
@@ -111,10 +114,9 @@ export function ProductPage() {
   }, [slug, attempt]);
 
   useEffect(() => {
-    setSelectedColor(product?.colors[0] ?? "Default");
     setSelectedImageIndex(0);
     setIsGalleryOpen(false);
-  }, [product?.id, product?.colors]);
+  }, [product?.id]);
 
   useEffect(() => {
     if (selectedImageIndex >= productImages.length) {
@@ -156,7 +158,7 @@ export function ProductPage() {
   if (!product) {
     return (
       <div className="page section-pad">
-        <PageMeta title={unavailable ? "Product not found" : "Product details"} path={`/product/${slug ?? ""}`} description="Explore the SEKANAE collection." />
+        <PageMeta noIndex={unavailable} title={unavailable ? "Product not found" : "Product details"} path={`/product/${slug ?? ""}`} description="Explore the SEKANAE collection." />
         <div className="empty-state">
           <h1>{unavailable ? "Product not found" : isLoadingProduct || !isCurrentProduct ? "Loading this piece…" : "This piece couldn’t be loaded"}</h1>
           <p role="status">{unavailable ? "This piece is no longer available." : isLoadingProduct || !isCurrentProduct ? "Just a moment." : "Please try again in a moment."}</p>
@@ -172,6 +174,8 @@ export function ProductPage() {
       <PageMeta
         title={product.name}
         path={`/product/${product.slug}`}
+        product={product}
+        image={product.images[0]}
         description={product.description}
       />
       <nav className="breadcrumb" aria-label="Breadcrumb">
@@ -191,6 +195,8 @@ export function ProductPage() {
             aria-label={`Open ${product.name} image gallery`}
           >
             <ProductImage
+              sizes="(max-width: 1180px) 92vw, 54vw"
+              fetchPriority="high"
               className="main-product-image"
               images={selectedImage ? [selectedImage] : []}
               alt={product.name}
@@ -207,6 +213,7 @@ export function ProductPage() {
                 onClick={() => setSelectedImageIndex(index)}
               >
                 <ProductImage
+                  sizes="100px"
                   images={[image]}
                   alt=""
                 />
@@ -227,7 +234,7 @@ export function ProductPage() {
                 key={colorName}
                 type="button"
                 aria-pressed={selectedColor === colorName}
-                onClick={() => setSelectedColor(colorName)}
+                onClick={() => setParams({ color: colorName }, { replace: true })}
               >
                 <span className={getSwatchClassName(colorName)} style={getSwatchStyle(colorName)} />
                 {colorName}
@@ -291,7 +298,7 @@ export function ProductPage() {
         </section>
       )}
 
-      {isGalleryOpen && (
+      {isGalleryOpen && createPortal(
         <div ref={galleryRef} className="gallery-lightbox" role="dialog" aria-modal="true" aria-label={`${product.name} image gallery`}>
           <button className="gallery-close" type="button" onClick={() => setIsGalleryOpen(false)} aria-label="Close gallery">
             <X size={22} />
@@ -317,7 +324,7 @@ export function ProductPage() {
             <ArrowRight size={22} />
           </button>
           <p>{selectedImageIndex + 1} / {productImages.length}</p>
-        </div>
+        </div>, document.body
       )}
     </div>
   );

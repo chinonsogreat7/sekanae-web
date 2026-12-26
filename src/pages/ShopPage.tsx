@@ -1,6 +1,6 @@
 import { Search, SlidersHorizontal, X } from "lucide-react";
-import { useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { CustomSelect } from "../components/CustomSelect";
 import { PageMeta } from "../components/PageMeta";
 import { ProductCard } from "../components/ProductCard";
@@ -8,7 +8,6 @@ import { QuickView } from "../components/QuickView";
 import { CatalogFeedback } from "../components/CatalogFeedback";
 import { useCatalog } from "../context/CatalogContext";
 import { useStore } from "../context/store-context";
-import { type Product } from "../data/catalog";
 import { formatMoney } from "../utils/money";
 
 type SortOption = "new" | "featured" | "price-asc" | "price-desc" | "name";
@@ -21,29 +20,58 @@ export function ShopPage() {
   const [params, setParams] = useSearchParams();
   const { products, error, loading, retry } = useCatalog();
   const { currency, exchangeRates } = useStore();
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const category = params.get("category") ?? "All";
-  const setCategory = (value: string) => setParams((previous) => {
-    const next = new URLSearchParams(previous);
-    if (value === "All") next.delete("category"); else next.set("category", value);
-    return next;
-  });
-  const [color, setColor] = useState("All");
-  const [material, setMaterial] = useState("All");
-  const [occasion, setOccasion] = useState("All");
-  const [query, setQuery] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null);
+  const searchRequested = params.get("search") === "1";
+  const location = useLocation();
+  const [filtersOpen, setFiltersOpen] = useState(searchRequested);
+
+  useEffect(() => {
+    if (!searchRequested) return;
+    if (!filtersOpen) setFiltersOpen(true);
+    else searchInput.current?.focus();
+  }, [searchRequested, filtersOpen, location.key]);
+
+  function toggleFilters() {
+    if (searchRequested) update("search", "", true);
+    setFiltersOpen(open => !open);
+  }
+
+  function update(key: string, value: string, replace = false) {
+    const next = new URLSearchParams(params);
+    next.delete("search");
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace });
+  }
+
+  const filter = (key: string) => (value: string) => update(key, value === "All" ? "" : value);
+  const legacyGiftLink = params.get("category") === "Gift Shop" && !products.some(item => item.category === "Gift Shop");
+  const category = legacyGiftLink ? "All" : params.get("category") ?? "All";
+  const color = params.get("color") ?? "All";
+  const material = params.get("material") ?? "All";
+  const occasion = params.get("occasion") ?? "All";
+  const collection = params.get("collection");
+  const gifts = legacyGiftLink || params.get("gifts") === "1";
+  const setCategory = filter("category");
+  const setColor = filter("color");
+  const setMaterial = filter("material");
+  const setOccasion = filter("occasion");
+  const query = params.get("q") ?? "";
+  const setQuery = (value: string) => update("q", value, true);
   const sort = (params.get("sort") ?? "featured") as SortOption;
-  const setSort = (value: string) => setParams((previous) => { const next = new URLSearchParams(previous); next.set("sort", value); return next; });
-  const [priceLimit, setPriceLimit] = useState<number | null>(null);
-  const [quickView, setQuickView] = useState<Product | null>(null);
+  const setSort = (value: string) => update("sort", value === "featured" ? "" : value);
+  const [quickView, setQuickView] = useState<{ id: string; color: string } | null>(null);
   const categoryOptions = useMemo(() => uniqueSorted(products.map((product) => product.category)), [products]);
   const colorOptions = useMemo(() => uniqueSorted(products.flatMap((product) => product.colors)), [products]);
   const materialOptions = useMemo(() => uniqueSorted(products.map((product) => product.material)), [products]);
   const occasionOptions = useMemo(() => uniqueSorted(products.flatMap((product) => product.occasion)), [products]);
   const highestPrice = useMemo(() => Math.max(800, ...products.map((product) => Math.ceil(product.price / 20) * 20)), [products]);
-  const maxPrice = priceLimit ?? highestPrice;
-  const setMaxPrice = (value: number) => setPriceLimit(value >= highestPrice ? null : value);
+  const priceLimit = Number(params.get("maxPrice") ?? highestPrice);
+  const maxPrice = Number.isFinite(priceLimit) ? Math.min(highestPrice, Math.max(0, priceLimit)) : highestPrice;
+  const setMaxPrice = (value: number) => update("maxPrice", value >= highestPrice ? "" : String(value), true);
   const activeFilters = [
+    collection ? { label: collection, clear: () => update("collection", "") } : null,
+    gifts ? { label: "Gifting", clear: () => update(legacyGiftLink ? "category" : "gifts", "") } : null,
     category !== "All" ? { label: category, clear: () => setCategory("All") } : null,
     color !== "All" ? { label: color, clear: () => setColor("All") } : null,
     material !== "All" ? { label: material, clear: () => setMaterial("All") } : null,
@@ -55,6 +83,8 @@ export function ShopPage() {
   const filteredProducts = useMemo(() => {
     const search = query.trim().toLowerCase();
     const results = products.filter((product) => {
+      if (collection && (collection === "New Arrivals" ? !product.isNew : product.collection !== collection)) return false;
+      if (gifts && product.category !== "Gift Shop" && !product.occasion.includes("Gift") && !product.tags?.includes("Gift")) return false;
       const categoryMatch = category === "All" || product.category === category;
       const colorMatch = color === "All" || product.colors.includes(color);
       const materialMatch = material === "All" || product.material === material;
@@ -80,25 +110,15 @@ export function ShopPage() {
       if (sort === "new") return Number(Boolean(right.isNew)) - Number(Boolean(left.isNew)) || left.name.localeCompare(right.name);
       return 0;
     });
-  }, [category, color, material, occasion, maxPrice, products, query, sort]);
+  }, [category, collection, gifts, color, material, occasion, maxPrice, products, query, sort]);
 
   function clearFilters() {
-    setCategory("All");
-    setColor("All");
-    setMaterial("All");
-    setOccasion("All");
-    setQuery("");
-    setMaxPrice(highestPrice);
-    setSort("featured");
+    setParams({});
   }
 
   return (
     <div className="page">
-      <PageMeta
-        title="Shop Accessories"
-        path="/shop"
-        description="Shop SEKANAE jewelry, handbags, scarves, sunglasses, leather goods, gifts, and travel accessories for women in motion."
-      />
+      <PageMeta path="/shop" />
       <section className="page-hero shop-hero">
         <div>
           <h1>Shop SEKANAE</h1>
@@ -109,7 +129,7 @@ export function ShopPage() {
       </section>
 
       <section className="shop-layout section-pad">
-        <button className="secondary-button filter-toggle" type="button" aria-expanded={filtersOpen} aria-controls="shop-filters" onClick={() => setFiltersOpen((open) => !open)}><SlidersHorizontal size={18} />{filtersOpen ? "Hide filters" : "Filter & sort"}{activeFilters.length ? ` (${activeFilters.length})` : ""}</button>
+        <button className="secondary-button filter-toggle" type="button" aria-expanded={filtersOpen} aria-controls="shop-filters" onClick={toggleFilters}><SlidersHorizontal size={18} />{filtersOpen ? "Hide filters" : "Filter & sort"}{activeFilters.length ? ` (${activeFilters.length})` : ""}</button>
         <aside id="shop-filters" className={`filter-panel ${filtersOpen ? "filters-open" : ""}`} aria-label="Product filters">
           <h2><SlidersHorizontal size={18} /> Filters</h2>
           <label className="filter-search">
@@ -117,6 +137,8 @@ export function ShopPage() {
             <span>
               <Search size={16} />
               <input
+                type="search"
+                ref={searchInput}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Search bags, silk, pearl..."
@@ -146,6 +168,7 @@ export function ShopPage() {
               min="0"
               max={highestPrice}
               step="20"
+              aria-valuetext={formatMoney(maxPrice, currency, exchangeRates)}
               value={maxPrice}
               onChange={(event) => setMaxPrice(Number(event.target.value))}
             />
@@ -158,7 +181,7 @@ export function ShopPage() {
           {activeFilters.length > 0 && (
             <div className="active-filter-list" aria-label="Active filters">
               {activeFilters.map((filter) => (
-                <button key={filter.label} type="button" onClick={filter.clear}>
+                <button key={filter.label} aria-label={`Remove ${filter.label} filter`} type="button" onClick={filter.clear}>
                   {filter.label}
                   <X size={13} />
                 </button>
@@ -166,7 +189,7 @@ export function ShopPage() {
             </div>
           )}
           {!error && products.length > 0 && <div className="shop-results-heading">
-            <h2>{category === "All" ? "The collection" : category}</h2>
+            <h2>{collection || (gifts ? "Gifting" : category === "All" ? "The collection" : category)}</h2>
             <p role="status" aria-live="polite">{filteredProducts.length} {filteredProducts.length === 1 ? "piece" : "pieces"}</p>
           </div>}
           <CatalogFeedback loading={loading} error={error} total={products.length} matches={filteredProducts.length} retry={retry} clearFilters={clearFilters} />
@@ -179,7 +202,7 @@ export function ShopPage() {
           )}
         </div>
       </section>
-      <QuickView product={products.find((product) => product.id === quickView?.id) ?? null} onClose={() => setQuickView(null)} />
+      <QuickView color={quickView?.color} product={products.find((product) => product.id === quickView?.id) ?? null} onClose={() => setQuickView(null)} />
     </div>
   );
 }

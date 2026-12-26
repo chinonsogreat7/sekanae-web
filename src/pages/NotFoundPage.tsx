@@ -3,12 +3,8 @@ import { PageMeta } from "../components/PageMeta";
 
 export function NotFoundPage() {
   return (
-    <main className="not-found-page">
-      <PageMeta
-        title="Page Not Found | SEKANAE"
-        description="The requested SEKANAE page could not be found. Return home, browse the collection, or contact Client Care."
-        path="/404"
-      />
+    <div className="not-found-page">
+      <PageMeta path="/404" />
       <Link className="not-found-brand" to="/" aria-label="SEKANAE home">
         SEKANAE
       </Link>
@@ -37,6 +33,6 @@ export function NotFoundPage() {
           <Link to="/bridal">Bridal Atelier</Link>
         </div>
       </section>
-    </main>
+    </div>
   );
 }

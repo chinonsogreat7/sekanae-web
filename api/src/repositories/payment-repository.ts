@@ -12,12 +12,24 @@ export type CompleteStripePaymentInput = {
   eventType: string;
   orderId: string;
   paymentReference: string;
+  amountTotal: number | null;
+  currency: string | null;
 };
 
 export type CompleteStripePaymentResult = {
   order?: Order;
   alreadyProcessed: boolean;
 };
+
+// A late session-create response or expiration must never undo a paid order.
+export async function trackCheckoutSession(orderId: string, reference: string, expired = false) {
+  await getPool().query(
+    `update orders set payment_status = $3, payment_provider = 'stripe', payment_reference = $2, updated_at = now()
+       where id = $1 and status = 'pending' and payment_status in ('unpaid','requires_action','failed')
+       and (not $4::boolean or payment_reference = $2)`,
+    [orderId, reference, expired ? "failed" : "requires_action", expired],
+  );
+}
 
 export async function completeStripePaymentInDatabase(input: CompleteStripePaymentInput): Promise<CompleteStripePaymentResult> {
   const pool = getPool();
@@ -34,11 +46,6 @@ export async function completeStripePaymentInDatabase(input: CompleteStripePayme
       `,
       [input.eventId, input.eventType, input.orderId],
     );
-
-    if (!eventResult.rowCount) {
-      await client.query("commit");
-      return { alreadyProcessed: true };
-    }
 
     const existingOrderResult = await client.query<OrderRow>(
       `
@@ -57,7 +64,12 @@ export async function completeStripePaymentInDatabase(input: CompleteStripePayme
       return { alreadyProcessed: false };
     }
 
-    if (existingOrder.payment_status === "paid") {
+    if (input.amountTotal !== existingOrder.total_cents || input.currency?.toUpperCase() !== existingOrder.currency) {
+      // Do not record the event or change inventory until the charged amount is reconciled.
+      throw new Error("Payment amount or currency does not match the order.");
+    }
+
+    if (!eventResult.rowCount || existingOrder.payment_status === "paid" || existingOrder.payment_status === "refunded") {
       const itemsResult = await client.query<OrderItemRow>(
         `
           select *
@@ -110,6 +122,21 @@ export async function completeStripePaymentInDatabase(input: CompleteStripePayme
         [randomUUID(), item.product_id, input.orderId, -item.quantity, "stripe_checkout_paid"],
       );
     }
+
+    // A webhook can arrive after the shopper has started a different cart.
+    // Only retire a saved cart that still matches the paid lines and predates checkout.
+    const paidItems = itemsResult.rows.map(item => ({
+      productId: item.product_id, color: item.color, quantity: item.quantity,
+    }));
+    await client.query(
+      `update saved_carts
+          set items = '[]'::jsonb, converted_at = now(), updated_at = now()
+        where email = lower($1) and currency = $2
+          and updated_at <= (select created_at from orders where id = $3)
+          and jsonb_array_length(items) = jsonb_array_length($4::jsonb)
+          and items @> $4::jsonb`,
+      [existingOrder.customer_email, existingOrder.currency, input.orderId, JSON.stringify(paidItems)],
+    );
 
     const updatedOrderResult = await client.query<OrderRow>(
       `

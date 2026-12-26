@@ -62,7 +62,7 @@ export function Footer() {
             required
           />
           <button type="submit" disabled={isSubmitting}>{isSubmitting ? "Joining" : "Join"}</button>
-          {newsletterStatus && <p className="newsletter-status">{newsletterStatus}</p>}
+          {newsletterStatus && <p className="newsletter-status" role="status">{newsletterStatus}</p>}
         </form>
       </section>
 
@@ -85,7 +85,7 @@ export function Footer() {
         </div>
         <div>
           <h3>Discover</h3>
-          <Link to="/lookbook">The Journal</Link>
+          <Link to="/lookbook">Lookbook</Link>
           <Link to="/bridal">Bridal Atelier</Link>
           <Link to="/client-care">Client Care</Link>
           <Link to="/about">Our World</Link>
@@ -100,7 +100,7 @@ export function Footer() {
         <div>
           <h3>Social</h3>
           <span><Camera size={16} /> @sekanae.co</span>
-          <span><Mail size={16} /> care@sekanae.co</span>
+          <a href="mailto:care@sekanae.co"><Mail size={16} /> care@sekanae.co</a>
           <span><MapPin size={16} /> Global delivery</span>
         </div>
       </div>

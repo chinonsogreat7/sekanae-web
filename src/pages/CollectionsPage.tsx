@@ -1,3 +1,4 @@
+import { ProductImage } from "../components/ProductImage";
 import { Link } from "react-router-dom";
 import { PageMeta } from "../components/PageMeta";
 import { SectionHeading } from "../components/SectionHeading";
@@ -7,11 +8,7 @@ export function CollectionsPage() {
   const { collections, loading, error, retry } = useCollections();
   return (
     <div className="page">
-      <PageMeta
-        title="Curated Collections"
-        path="/collections"
-        description="Explore SEKANAE collections for travel, evening, gold, everyday elegance, new arrivals, and considered gifting."
-      />
+      <PageMeta path="/collections" />
       <section className="page-hero collections-hero">
         <div>
           <h1>Curated Collections</h1>
@@ -29,11 +26,11 @@ export function CollectionsPage() {
         <div className="collection-grid large">
           {collections.map((collection) => (
             <article className="collection-card" key={collection.id}>
-              <img src={collection.image} alt={collection.title} />
+              <ProductImage images={[collection.image]} sizes="(max-width: 820px) 92vw, 45vw" loading="lazy" alt="" />
               <div>
                 <h2>{collection.title}</h2>
                 <p>{collection.description}</p>
-                <Link to="/shop" className="text-link">{collection.cta}</Link>
+                <Link to={`/shop?collection=${encodeURIComponent(collection.title)}`} className="text-link">{collection.cta}</Link>
               </div>
             </article>
           ))}

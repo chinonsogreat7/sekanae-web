@@ -1,3 +1,4 @@
+import { ProductImage } from "../components/ProductImage";
 import { PageMeta } from "../components/PageMeta";
 import { SectionHeading } from "../components/SectionHeading";
 import { lookbookStories } from "../data/editorial";
@@ -5,11 +6,7 @@ import { lookbookStories } from "../data/editorial";
 export function LookbookPage() {
   return (
     <div className="page">
-      <PageMeta
-        title="The Lookbook"
-        path="/lookbook"
-        description="Styling notes from SEKANAE for work, travel, evening events, ceremony, and everyday luxury."
-      />
+      <PageMeta path="/lookbook" />
       <section className="page-hero lookbook-hero">
         <div>
           <h1>The Lookbook</h1>
@@ -23,7 +20,7 @@ export function LookbookPage() {
         <div className="lookbook-grid">
           {lookbookStories.map((story) => (
             <article key={story.title}>
-              <img src={story.image} alt={`${story.title} styling`} />
+              <ProductImage images={[story.image]} sizes="(max-width: 820px) 92vw, 45vw" loading="lazy" alt={`${story.title} styling`} />
               <div>
                 <h2>{story.title}</h2>
                 <p>{story.copy}</p>

@@ -1,9 +1,12 @@
-import { mkdir, copyFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+import "tsx/esm";
+const { pages, siteUrl, metadata, productSchema } = await import("../src/utils/metadata.ts");
 
-const distDir = new URL("../dist/", import.meta.url);
-const indexPath = new URL("index.html", distDir);
-const routePaths = [
+const dist = fileURLToPath(new URL("../dist/", import.meta.url));
+const template = await readFile(join(dist, "index.html"), "utf8");
+const studioRoutes = [
   "admin",
   "admin/products",
   "admin/products/new",
@@ -28,23 +31,60 @@ const routePaths = [
   "sekanae-studio/markets",
   "sekanae-studio/settings",
   "sekanae-studio/audit",
-  "shop",
-  "collections",
-  "lookbook",
-  "about",
-  "cart",
-  "checkout",
-  "client-care",
-  "bridal",
-  "shipping",
-  "returns",
-  "privacy",
-];
+].map(route => "/" + route);
+const sitemap = new Set();
+const escape = text => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
-await copyFile(indexPath, new URL("404.html", distDir));
+async function publish(path, product) {
+  const meta = metadata(path, product?.name, product?.description, product?.images[0]);
+  let html = template.replace(/<title>.*?<\/title>/, () => "<title>" + escape(meta.title) + "</title>")
+    .replace(/<link rel="canonical"[^>]*>/, () => `<link rel="canonical" href="${escape(meta.url)}" />`);
+  const fields = {
+    description: meta.description,
+    robots: meta.robots,
+    "og:type": product ? "product" : "website",
+    "og:title": meta.title,
+    "og:description": meta.description,
+    "og:url": meta.url,
+    "og:image": meta.image,
+    "og:image:alt": product?.name ?? "SEKANAE luxury accessories maison",
+    "twitter:title": meta.title,
+    "twitter:description": meta.description,
+    "twitter:image": meta.image,
+  };
+  html = html.replace(/<meta\s+(name|property)="([^"]+)"[^>]*>/g, (tag, attr, key) => {
+    if (product && ["og:image:width", "og:image:height"].includes(key)) return "";
+    if (!Object.hasOwn(fields, key)) return tag;
+    return `<meta ${attr}="${key}" content="${escape(fields[key])}" />`;
+  });
+  if (product) html = html.replace("</head>", () => `<script id="product-schema" type="application/ld+json">${productSchema(product)}</script></head>`);
+  const output = path === "/404" ? dist : join(dist, path.slice(1));
+  await mkdir(output, { recursive: true });
+  await writeFile(join(output, path === "/404" ? "404.html" : "index.html"), html);
+  if (meta.robots === "index,follow") sitemap.add(meta.url);
+}
 
-await Promise.all(routePaths.map(async (routePath) => {
-  const routeDir = join(distDir.pathname, routePath);
-  await mkdir(routeDir, { recursive: true });
-  await copyFile(indexPath, join(routeDir, "index.html"));
-}));
+for (const path of new Set([...Object.keys(pages), ...studioRoutes])) await publish(path);
+
+// Use the public API at build time. Never advertise fixture products on a live site.
+const api = process.env.SEKANAE_CATALOG_ORIGIN || process.env.VITE_API_URL;
+if (api) {
+  for (let offset = 0; ; offset += 100) {
+    const url = new URL(`/api/products?limit=100&offset=${offset}`, api);
+    const response = await fetch(url, { signal: AbortSignal.timeout(60000) });
+    if (!response.ok) throw new Error("Product metadata request failed (" + response.status + ")");
+    const { data, meta } = await response.json();
+    for (const product of data) {
+      if (product.status === "draft" || !/^[a-z0-9][a-z0-9_-]*$/i.test(product.slug)) continue;
+      await publish("/product/" + product.slug, product);
+    }
+    if (data.length < 100 || offset + data.length >= meta?.total) break;
+  }
+}
+const entries = [...sitemap].sort().map(url => `  <url><loc>${escape(url)}</loc></url>`);
+await writeFile(join(dist, "sitemap.xml"), [
+  '<?xml version="1.0" encoding="UTF-8"?>',
+  '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+  ...entries, "</urlset>", "",
+].join("\n"));
+await writeFile(join(dist, "robots.txt"), `User-agent: *\nAllow: /\nSitemap: ${siteUrl}/sitemap.xml\n`);

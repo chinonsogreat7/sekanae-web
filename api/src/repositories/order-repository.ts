@@ -122,7 +122,7 @@ async function getOrderItems(orderIds: string[]) {
   }, new Map<string, OrderItemRow[]>());
 }
 
-export async function createOrderInDatabase(input: CreateOrderInput): Promise<Order> {
+export async function createOrderInDatabase(input: CreateOrderInput): Promise<{ order: Order; created: boolean } | undefined> {
   const pool = getPool();
   const client = await pool.connect();
   const orderId = randomUUID();
@@ -152,9 +152,12 @@ export async function createOrderInDatabase(input: CreateOrderInput): Promise<Or
           billing_address,
           notes,
           discount_cents,
-          promo_code
+          promo_code,
+          checkout_key,
+          checkout_fingerprint
         )
-        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+        on conflict (checkout_key) do nothing
         returning *
       `,
       [
@@ -174,8 +177,28 @@ export async function createOrderInDatabase(input: CreateOrderInput): Promise<Or
         input.notes,
         toCents(input.discount),
         input.promoCode,
+        input.checkoutKey,
+        input.checkoutFingerprint,
       ],
     );
+
+    // The unique key serializes concurrent submissions. A second statement
+    // observes the committed winner and never repeats order side effects.
+    if (!orderResult.rowCount) {
+      const previous = await client.query<OrderRow>(
+        `select * from orders where checkout_key = $1 and checkout_fingerprint = $2
+           and lower(customer_email) = lower($3)`,
+        [input.checkoutKey, input.checkoutFingerprint, input.customer.email],
+      );
+      const row = previous.rows[0];
+      if (!row) {
+        await client.query("rollback");
+        return undefined;
+      }
+      const items = await client.query<OrderItemRow>("select * from order_items where order_id = $1 order by created_at", [row.id]);
+      await client.query("commit");
+      return { order: mapOrderFromRows(row, items.rows), created: false };
+    }
 
     for (const item of input.items) {
       await client.query(
@@ -207,10 +230,9 @@ export async function createOrderInDatabase(input: CreateOrderInput): Promise<Or
       );
     }
 
+    const items = await client.query<OrderItemRow>("select * from order_items where order_id = $1 order by created_at", [orderId]);
     await client.query("commit");
-
-    const items = await getOrderItems([orderId]);
-    return mapOrderFromRows(orderResult.rows[0], items.get(orderId) ?? []);
+    return { order: mapOrderFromRows(orderResult.rows[0], items.rows), created: true };
   } catch (error) {
     await client.query("rollback");
     throw error;

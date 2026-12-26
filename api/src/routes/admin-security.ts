@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { authenticateAdminCredentials, createAdminPasswordHash, getAdminActorEmail, getConfiguredAdminEmail, requireAdmin } from "../auth/admin.js";
+import { sessionCookie, setSessionCookie } from "../auth/browser.js";
+import { issueAdminSession, authenticateAdminCredentials, createAdminPasswordHash, getAdminActorEmail, getConfiguredAdminEmail, requireAdmin } from "../auth/admin.js";
 import { ok } from "../http.js";
 import { recordAuditLog } from "../repositories/audit-repository.js";
 import { setAdminPasswordOverrideHash } from "../repositories/security-repository.js";
@@ -30,6 +31,9 @@ export async function registerAdminSecurityRoutes(app: FastifyInstance) {
     }
 
     await setAdminPasswordOverrideHash(createAdminPasswordHash(payload.newPassword), getAdminActorEmail(request));
+    if (sessionCookie(request, "admin")) {
+      setSessionCookie(reply, "admin", (await issueAdminSession(email)).token);
+    }
     await recordAuditLog({
       actorEmail: getAdminActorEmail(request),
       action: "update",
