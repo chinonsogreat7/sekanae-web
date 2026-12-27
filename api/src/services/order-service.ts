@@ -135,7 +135,7 @@ export async function createOrder(request: CreateOrderRequest): Promise<Order> {
     );
   }
 
-  const pricing = await calculateOrderPricing(cart.subtotal, cart.currency, request.promoCode);
+  const pricing = await calculateOrderPricing(cart.subtotal, cart.currency, request.promoCode,request.shippingAddress.country);
 
   if (request.expectedTotal !== undefined && Math.round(request.expectedTotal * 100) !== Math.round(pricing.total * 100)) {
     throw new OrderServiceError("PRICE_CHANGED", "Your total has changed. Please review the updated summary and try again.", 409);

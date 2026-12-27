@@ -1,3 +1,5 @@
+import { reportFailure } from "./monitor.js";
+import { getPool } from "./db/pool.js";
 import { registerAdminWorkflowRoutes } from "./routes/admin-workflows.js";
 import { registerAdminPromoRoutes } from "./routes/admin-promos.js";
 import cors from "@fastify/cors";
@@ -6,6 +8,7 @@ import swaggerUi from "@fastify/swagger-ui";
 import Fastify from "fastify";
 import { config } from "./config.js";
 import { registerErrorHandler } from "./http.js";
+import {registerPasskeys} from "./routes/passkeys.js";
 import { registerAdminAuthRoutes } from "./routes/admin-auth.js";
 import { registerAdminAuditRoutes } from "./routes/admin-audit.js";
 import { registerAdminCatalogRoutes } from "./routes/admin-catalog.js";
@@ -20,6 +23,7 @@ import { registerAdminSecurityRoutes } from "./routes/admin-security.js";
 import { registerAdminSettingsRoutes } from "./routes/admin-settings.js";
 import { registerCartReminderRoutes } from "./routes/cart-reminders.js";
 import { registerCartRoutes } from "./routes/cart.js";
+import {registerCommerce} from "./routes/commerce.js";
 import { registerCatalogRoutes } from "./routes/catalog.js";
 import { registerConciergeRoutes } from "./routes/concierge.js";
 import { registerCustomerAuthRoutes } from "./routes/customer-auth.js";
@@ -46,7 +50,7 @@ export async function buildServer() {
   await app.register(cors, {
     origin: webOrigins,
     methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "X-Sekanae-Client", "Authorization"],
+    allowedHeaders: ["Content-Type", "X-Sekanae-Client", "Authorization","If-None-Match"],
     credentials: true,
   });
 
@@ -98,6 +102,20 @@ export async function buildServer() {
     error: { code: "NOT_FOUND", message: "Route not found." },
   }));
 
+  app.addHook("onResponse",async(request,reply)=>{
+    const route=request.routeOptions.url??"unknown";
+    if(reply.statusCode>=500)reportFailure(route);
+    if(reply.elapsedTime>2000)request.log.warn({route,durationMs:Math.round(reply.elapsedTime)},"Slow response");
+  });
+  app.get("/ready",async(_request,reply)=>{
+    reply.header("Cache-Control","no-store");
+    try {
+      const probe={text:"select 1 from shop_notices,available_inventory,studio_passkeys,shop_returns,product_views limit 0",query_timeout:3000};
+      await getPool().query(probe);
+      return {status:"ready",revision:process.env.RENDER_GIT_COMMIT};
+    } catch {return reply.code(503).send({status:"unavailable"});}
+  });
+
   app.get("/health", {
     schema: {
       tags: ["System"],
@@ -126,6 +144,7 @@ export async function buildServer() {
     },
   }, async () => app.swagger());
 
+  await app.register(registerCommerce,{prefix:"/api"});
   await app.register(registerCatalogRoutes, { prefix: "/api" });
   await app.register(registerCartRoutes, { prefix: "/api" });
   await app.register(registerOrderRoutes, { prefix: "/api" });
@@ -137,6 +156,7 @@ export async function buildServer() {
   await app.register(registerCartReminderRoutes, { prefix: "/api" });
   await app.register(registerPaymentRoutes, { prefix: "/api" });
   await app.register(registerStripeWebhookRoutes, { prefix: "/api" });
+  await app.register(registerPasskeys,{prefix:"/api"});
   await app.register(registerAdminAuthRoutes, { prefix: "/api" });
   await app.register(registerAdminWorkflowRoutes, { prefix: "/api" });
   await app.register(registerAdminDashboardRoutes, { prefix: "/api" });

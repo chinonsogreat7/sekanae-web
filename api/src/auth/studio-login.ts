@@ -1,3 +1,4 @@
+import {queueNotice} from "../services/notices.js";
 import type { PoolClient } from "pg";
 import { config } from "../config.js";
 import { getPool, hasDatabase } from "../db/pool.js";
@@ -54,6 +55,7 @@ export async function checkPassword(client: PoolClient, email: string, password:
     [email, owner],
   );
   if (!row) return;
+  if(row.attempts===5)await queueNotice("sign-in:"+row.id+":"+row.window_start.getTime(),row.email,"Repeated Studio sign-in attempts","There have been five authentication attempts within ten minutes. If these were unexpected, review sessions in Studio and change your password.",client);
   const valid = owner
     ? await verifyAdminPassword(password, client)
     : verifyPasswordHash(password, row.password_hash);
@@ -95,6 +97,7 @@ export async function loginStudio(
         if (activating) return;
         const challenge = await beginRecovery(client, row, input.recoveryCode);
         if (!challenge) return;
+        await queueNotice("recovery:"+row.id+":"+Date.now(),email,"Studio recovery started","A recovery code was used. All sessions, trusted devices and passkeys were revoked.",client);
         await recordAuditLog(
           {
             actorEmail: email,

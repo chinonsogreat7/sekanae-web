@@ -1,3 +1,4 @@
+import { LaunchPage,NotifyForm } from "../components/LaunchPage";
 import { Search, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
@@ -6,6 +7,7 @@ import { PageMeta } from "../components/PageMeta";
 import { ProductCard } from "../components/ProductCard";
 import { QuickView } from "../components/QuickView";
 import { CatalogFeedback } from "../components/CatalogFeedback";
+import {useCollections} from "../hooks/useCollections";
 import { useCatalog } from "../context/CatalogContext";
 import { useStore } from "../context/store-context";
 import { formatMoney } from "../utils/money";
@@ -20,6 +22,7 @@ export function ShopPage() {
   const [params, setParams] = useSearchParams();
   const { products, error, loading, retry } = useCatalog();
   const { currency, exchangeRates } = useStore();
+  const {collections}=useCollections();
   const searchInput = useRef<HTMLInputElement>(null);
   const searchRequested = params.get("search") === "1";
   const location = useLocation();
@@ -29,7 +32,7 @@ export function ShopPage() {
     if (!searchRequested) return;
     if (!filtersOpen) setFiltersOpen(true);
     else searchInput.current?.focus();
-  }, [searchRequested, filtersOpen, location.key]);
+  }, [searchRequested, filtersOpen, location.key,products.length]);
 
   function toggleFilters() {
     if (searchRequested) update("search", "", true);
@@ -116,6 +119,7 @@ export function ShopPage() {
     setParams({});
   }
 
+  if(!products.length) return <LaunchPage path="/shop" />;
   return (
     <div className="page">
       <PageMeta path="/shop" />
@@ -188,12 +192,13 @@ export function ShopPage() {
               ))}
             </div>
           )}
-          {!error && products.length > 0 && <div className="shop-results-heading">
+          {products.length > 0 && <div className="shop-results-heading">
             <h2>{collection || (gifts ? "Gifting" : category === "All" ? "The collection" : category)}</h2>
             <p role="status" aria-live="polite">{filteredProducts.length} {filteredProducts.length === 1 ? "piece" : "pieces"}</p>
           </div>}
           <CatalogFeedback loading={loading} error={error} total={products.length} matches={filteredProducts.length} retry={retry} clearFilters={clearFilters} />
-          {!error && filteredProducts.length > 0 && (
+          {!error&&!loading&&collection&&collections.some(c=>c.title===collection)&&!products.some(p=>collection==="New Arrivals"?p.isNew:p.collection===collection)&&<NotifyForm key={collection} collection={collection}/>}
+          {filteredProducts.length > 0 && (
             <div className="product-grid">
               {filteredProducts.map((product) => (
                 <ProductCard key={product.id} product={product} onQuickView={setQuickView} />

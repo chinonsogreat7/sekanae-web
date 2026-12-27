@@ -1,3 +1,4 @@
+import {reserveOrder,releaseFailedAttempt} from "./reservations.js";
 import Stripe from "stripe";
 import { syncIntentRefunds } from "./stripe-refunds.js";
 import { config } from "../config.js";
@@ -95,7 +96,9 @@ export async function createCheckoutSession(orderId: string, email: string) {
     metadata: { orderId: order.id },
   }, { idempotencyKey: `order-promo:${order.id}` }) : undefined;
 
+  const expires=await reserveOrder(order.id,previous);
   const session = await stripe.checkout.sessions.create({
+    expires_at:expires,
     mode: "payment",
     customer_email: order.customer.email,
     client_reference_id: order.id,
@@ -106,7 +109,11 @@ export async function createCheckoutSession(orderId: string, email: string) {
     ...(coupon ? { discounts: [{ coupon: coupon.id }] } : {}),
     success_url: config.STRIPE_SUCCESS_URL,
     cancel_url: config.STRIPE_CANCEL_URL,
-  }, { idempotencyKey: `checkout:${order.id}:${previous}` });
+  }, { idempotencyKey: `checkout:${order.id}:${previous}:${expires}` }).catch(async(error:unknown)=>{
+    // Keep the same reservation and idempotency key on ambiguous network errors.
+    if(error instanceof Stripe.errors.StripeInvalidRequestError)await releaseFailedAttempt(order.id,previous,expires);
+    throw new PaymentServiceError("STRIPE_UNAVAILABLE","Please retry payment shortly.",503);
+  });
 
   await trackCheckoutSession(order.id, session.id);
 

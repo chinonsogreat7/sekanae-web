@@ -58,9 +58,9 @@ export function ProductCard({ product, onQuickView }: ProductCardProps) {
         </div>
       </div>
       <div className="product-actions">
-        <button type="button" aria-label={`${product.stock < 1 ? "Sold out" : "Add"} ${product.name}, ${selectedColor}`} disabled={product.stock < 1} onClick={() => addToCart(product.id, selectedColor)}>
+        <button type="button" aria-label={`${(product.variantStock?.[selectedColor]??product.stock)<1 ? "Sold out" : "Add"} ${product.name}, ${selectedColor}`} disabled={(product.variantStock?.[selectedColor]??product.stock)<1} onClick={() => addToCart(product.id, selectedColor)}>
           <ShoppingBag size={16} />
-          <span>{product.stock < 1 ? "Sold out" : "Add"}</span>
+          <span>{(product.variantStock?.[selectedColor]??product.stock)<1 ? "Sold out" : "Add"}</span>
         </button>
         <button type="button" aria-label={`Save ${product.name}`} onClick={() => toggleWishlist(product.id)} aria-pressed={isWishlisted(product.id)}>
           <Heart size={16} fill={isWishlisted(product.id) ? "currentColor" : "none"} />

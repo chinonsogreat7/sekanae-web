@@ -1,3 +1,4 @@
+import {ResumeCheckout} from "../components/ResumeCheckout";
 import { ProductImage } from "../components/ProductImage";
 import { PromoCodeField } from "../components/PromoCodeField";
 import { Minus, Plus, Trash2 } from "lucide-react";
@@ -78,6 +79,7 @@ export function CartPage() {
           )}
         </section>
         <aside className="summary-card">
+          <ResumeCheckout/>
           <h2>Order Summary</h2>
           {hasCartItems && <PromoCodeField quote={quoteState.quote} loading={quoteState.loading} />}
           {hasCartItems ? (

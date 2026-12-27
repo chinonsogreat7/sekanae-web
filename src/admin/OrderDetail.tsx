@@ -4,6 +4,7 @@ import type { Order } from "./AdminPage";
 import { formatCurrencyAmount } from "../utils/money";
 
 type Detail = Order & {
+  carrier?:string;tracking?:string;
   revision: number;
   adminNotes: string;
   stripeIntent?: string;
@@ -22,6 +23,7 @@ type Props = {
 
 export function OrderDetail({ id, request, back, refresh, canFulfill, canSync }: Props) {
   const [order, setOrder] = useState<Detail>();
+  const [carrier,setCarrier]=useState(""),[tracking,setTracking]=useState("");
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -52,6 +54,7 @@ export function OrderDetail({ id, request, back, refresh, canFulfill, canSync }:
 
   async function change(action: "notes" | "processing" | "fulfilled" | "sync" | "reload") {
     if (!order || busy) return;
+    if(action==="fulfilled"&&!!carrier.trim()!==!!tracking.trim()){setMessage("Enter both carrier and tracking number, or leave both blank.");return}
     if (action === "fulfilled" && !window.confirm("Confirm fulfillment of order #" + id.slice(0, 8) + "?"))
       return;
     setBusy(true);
@@ -66,6 +69,7 @@ export function OrderDetail({ id, request, back, refresh, canFulfill, canSync }:
                 method: "PATCH",
                 body: JSON.stringify({
                   revision: order.revision,
+                  ...(action==="fulfilled"&&carrier.trim()?{carrier,tracking}:{}),
                   ...(action === "notes" ? { adminNotes: notes } : { status: action }),
                 }),
               });
@@ -141,6 +145,11 @@ export function OrderDetail({ id, request, back, refresh, canFulfill, canSync }:
                   : "Awaiting processing"
                 : order.status}
             </p>
+            {order.carrier&&<p>{order.carrier} · {order.tracking}</p>}
+            {canFulfill&&next==="fulfilled"&&<div className="commerce-form">
+            <label>Carrier<input value={carrier} maxLength={80} onChange={e=>setCarrier(e.target.value)}/></label>
+            <label>Tracking number<input value={tracking} maxLength={120} onChange={e=>setTracking(e.target.value)}/></label>
+            <small>Fulfilling sends a shipping email. Leave both blank for untracked delivery.</small></div>}
             {canFulfill && next && order.paymentStatus === "paid" && order.refundState !== "pending" && (
               <button disabled={busy || dirty} onClick={() => change(next)}>
                 {next === "processing" ? "Start processing" : "Mark as fulfilled"}

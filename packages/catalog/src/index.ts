@@ -23,6 +23,7 @@ export type Product = {
   rating: number;
   reviews: number;
   stock: number;
+  variantStock?:Record<string,number>;
   tags?: string[];
   isNew?: boolean;
   isBridalPreview?: boolean;

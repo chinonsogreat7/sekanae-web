@@ -1,0 +1,62 @@
+# Deploy as a separate Blueprint. Use unique hostnames and staging-only credentials.
+databases:
+  - name: sekanae-staging-db
+    plan: basic-256mb
+    postgresMajorVersion: "16"
+    ipAllowList: []
+services:
+  - type: web
+    name: sekanae-staging-api
+    runtime: node
+    branch: staging
+    autoDeployTrigger: checksPass
+    plan: free
+    buildCommand: npm ci --ignore-scripts --include=dev && npm run api:build
+    startCommand: node api/dist/api/scripts/migrate.js && npm run api:start
+    healthCheckPath: /ready
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DEPLOYMENT_STAGE
+        value: staging
+      - key: CROSS_SITE_COOKIES
+        value: "true"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: sekanae-staging-db
+          property: connectionString
+      - key: WEB_ORIGIN
+        value: https://sekanae-staging.onrender.com
+      - key: API_PUBLIC_URL
+        value: https://sekanae-staging-api.onrender.com
+      - key: ADMIN_LOGIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD_HASH
+        sync: false
+      - key: ADMIN_MFA_KEY
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+  - type: web
+    name: sekanae-staging
+    runtime: static
+    branch: staging
+    autoDeployTrigger: checksPass
+    buildCommand: npm ci --include=dev && npm run build
+    staticPublishPath: ./dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: X-Robots-Tag
+        value: "noindex, nofollow"
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://sekanae-staging-api.onrender.com"
+    envVars:
+      - key: VITE_API_URL
+        value: https://sekanae-staging-api.onrender.com

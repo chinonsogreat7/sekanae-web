@@ -1,3 +1,4 @@
+import {catalogSignature} from "./catalog-signature.mjs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
@@ -5,6 +6,7 @@ import "tsx/esm";
 const { pages, siteUrl, metadata, productSchema } = await import("../src/utils/metadata.ts");
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
+const published=[];
 const template = await readFile(join(dist, "index.html"), "utf8");
 const studioRoutes = [
   "admin",
@@ -78,11 +80,13 @@ if (api) {
     const { data, meta } = await response.json();
     for (const product of data) {
       if (product.status === "draft" || !/^[a-z0-9][a-z0-9_-]*$/i.test(product.slug)) continue;
+      published.push(product);
       await publish("/product/" + product.slug, product);
     }
     if (data.length < 100 || offset + data.length >= meta?.total) break;
   }
 }
+await writeFile(join(dist,"release.json"),JSON.stringify({revision:process.env.RENDER_GIT_COMMIT??"local",catalog:api?catalogSignature(published):undefined}));
 const entries = [...sitemap].sort().map(url => `  <url><loc>${escape(url)}</loc></url>`);
 await writeFile(join(dist, "sitemap.xml"), [
   '<?xml version="1.0" encoding="UTF-8"?>',

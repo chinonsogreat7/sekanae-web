@@ -1,3 +1,4 @@
+import {Passkeys} from "./Passkeys";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AdminRequest } from "../../packages/admin/src/workflows";
 import { staffRoles, type StaffRole, type StudioRole } from "../../packages/admin/src/permissions";
@@ -291,6 +292,7 @@ export function SecurityPanel({
             </form>
           ))}
       </article>
+      {info?.mfaVerified&&<Passkeys request={request}/>}
       {info && (info.mfaVerified || info.trustedSignIn) && (
         <article className="admin-panel">
           <div className="panel-heading">

@@ -1,3 +1,4 @@
+import { LaunchPage } from "../components/LaunchPage";
 import { ArrowRight, MoveRight } from "lucide-react";
 import { Link } from "react-router-dom";
 import { ProductCard } from "../components/ProductCard";
@@ -18,6 +19,7 @@ export function HomePage() {
     .map((title) => ({ title, product: products.find((product) => product.category === title) }))
     .filter(({ product }) => Boolean(product));
 
+  if(!products.length) return <LaunchPage path="/" />;
   return (
     <div className="page boutique-home">
       <PageMeta path="/" />

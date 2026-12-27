@@ -18,6 +18,7 @@ export type EmailEventInput = {
 };
 
 export type SendEmailInput = {
+  idempotencyKey?: string;
   orderId?: string;
   to: string;
   subject: string;
@@ -60,7 +61,9 @@ export async function sendEmail(input: SendEmailInput): Promise<EmailSendResult>
   try {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
+      signal: AbortSignal.timeout(15000),
       headers: {
+        ...(input.idempotencyKey ? {"Idempotency-Key":input.idempotencyKey}:{}),
         Authorization: `Bearer ${config.RESEND_API_KEY}`,
         "Content-Type": "application/json",
       },

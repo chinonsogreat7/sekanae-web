@@ -29,7 +29,9 @@ export async function replaceRecoveryCodes(client: PoolClient, id: string) {
   return codes;
 }
 
-export async function revokeStudioAccess(client: PoolClient, account: Account) {
+export async function revokeStudioAccess(client: PoolClient, account: Account, removeKeys=true) {
+  await client.query("delete from studio_key_challenges where account_id=$1",[account.id]);
+  if(removeKeys)await client.query("delete from studio_passkeys where account_id=$1",[account.id]);
   await client.query("delete from admin_sessions where lower(email)=$1", [account.email]);
   await client.query("delete from studio_trusted_devices where account_id=$1", [account.id]);
   await client.query("delete from studio_recovery_challenges where account_id=$1", [account.id]);

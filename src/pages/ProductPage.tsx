@@ -1,3 +1,5 @@
+import {commerce} from "../api/commerce";
+import {ShoppingTools} from "../components/ShoppingTools";
 import { createPortal } from "react-dom";
 import { ArrowLeft, ArrowRight, ChevronRight, Heart, Maximize2, PackageCheck, Ruler, ShieldCheck, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -33,7 +35,8 @@ function relatedProductScore(product: Product, candidate: Product) {
 
 function readRecentlyViewedProductIds() {
   try {
-    return JSON.parse(window.localStorage.getItem(recentlyViewedStorageKey) ?? "[]") as string[];
+    const ids:unknown=JSON.parse(window.localStorage.getItem(recentlyViewedStorageKey) ?? "[]");
+    return Array.isArray(ids)?ids.filter(id=>typeof id==="string").slice(0,8):[];
   } catch {
     return [];
   }
@@ -41,7 +44,7 @@ function readRecentlyViewedProductIds() {
 
 export function ProductPage() {
   const { slug } = useParams();
-  const { currency, exchangeRates, addToCart, toggleWishlist, isWishlisted } = useStore();
+  const { currency, exchangeRates, addToCart, toggleWishlist, isWishlisted, wishlist } = useStore();
   const { products, error: catalogError, loading: catalogLoading } = useCatalog();
   const fallbackProduct = products.find((item) => item.slug === slug);
   const [apiProduct, setApiProduct] = useState<Product | null>(null);
@@ -61,17 +64,24 @@ export function ProductPage() {
   const [isGalleryOpen, setIsGalleryOpen] = useState(false);
   const galleryRef = useDialogFocus(isGalleryOpen, () => setIsGalleryOpen(false));
   const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>(() => readRecentlyViewedProductIds());
+  const viewed=product?.id;
+  useEffect(()=>{
+    if(!viewed)return;
+    const timer=window.setTimeout(()=>void commerce("views",{product:viewed}).catch(()=>{}),1000);
+    return ()=>window.clearTimeout(timer);
+  },[viewed]);
   const productImages = product?.images ?? [];
   const selectedImage = productImages[selectedImageIndex] ?? productImages[0];
   const pairings = useMemo(() => {
     if (!product) return [];
+    const favourites=products.filter(p=>p.id!==product.id&&(wishlist.includes(p.id)||recentlyViewedIds.includes(p.id)));
     return products
-      .filter((item) => item.id !== product.id)
-      .map((item) => ({ item, score: relatedProductScore(product, item) }))
+      .filter((item) => item.id !== product.id && item.stock>0)
+      .map((item) => ({ item, score: relatedProductScore(product, item)+Math.max(0,...favourites.map(p=>relatedProductScore(p,item)))*0.5 }))
       .sort((left, right) => right.score - left.score || left.item.name.localeCompare(right.item.name))
       .map(({ item }) => item)
       .slice(0, 3);
-  }, [product, products]);
+  }, [product, products, wishlist, recentlyViewedIds]);
   const recentlyViewedProducts = useMemo(() => {
     if (!product) return [];
     return recentlyViewedIds
@@ -111,7 +121,7 @@ export function ProductPage() {
     return () => {
       isCurrent = false;
     };
-  }, [slug, attempt]);
+  }, [slug, attempt, fallbackProduct]);
 
   useEffect(() => {
     setSelectedImageIndex(0);
@@ -129,7 +139,7 @@ export function ProductPage() {
 
     setRecentlyViewedIds((currentIds) => {
       const nextIds = [product.id, ...currentIds.filter((productId) => productId !== product.id)].slice(0, 8);
-      window.localStorage.setItem(recentlyViewedStorageKey, JSON.stringify(nextIds));
+      try{window.localStorage.setItem(recentlyViewedStorageKey, JSON.stringify(nextIds));}catch{ /* Storage is optional. */ }
       return nextIds;
     });
   }, [product]);
@@ -242,8 +252,8 @@ export function ProductPage() {
             ))}
           </div>
           <div className="product-cta-row">
-            <button className="primary-button" type="button" disabled={product.stock < 1 || isLoadingProduct || !isCurrentProduct} onClick={() => addToCart(product.id, selectedColor)}>
-              {product.stock < 1 ? "Sold out" : "Add to cart"}
+            <button className="primary-button" type="button" disabled={(product.variantStock?.[selectedColor]??product.stock)<1 || isLoadingProduct || !isCurrentProduct} onClick={() => addToCart(product.id, selectedColor)}>
+              {(product.variantStock?.[selectedColor]??product.stock)<1 ? "Sold out" : "Add to cart"}
             </button>
             <button
               className="secondary-button"
@@ -255,6 +265,7 @@ export function ProductPage() {
               Wishlist
             </button>
           </div>
+          <ShoppingTools key={product.id} product={product} color={selectedColor} soldOut={(product.variantStock?.[selectedColor]??product.stock)<1}/>
           <div className="service-notes">
             <span><ShieldCheck size={18} /> Secure checkout</span>
             <span><PackageCheck size={18} /> International shipping</span>
@@ -282,16 +293,17 @@ export function ProductPage() {
         </div>
       </section>
 
-      <section className="section-pad">
+      {pairings.length>0&&<section className="section-pad">
         <h2>Complete the Look</h2>
         <div className="product-grid">
           {pairings.map((item) => <ProductCard key={item.id} product={item} />)}
         </div>
-      </section>
+      </section>}
 
       {recentlyViewedProducts.length > 0 && (
         <section className="section-pad recently-viewed-section">
           <h2>Recently Viewed</h2>
+          <button className="text-link" type="button" onClick={()=>{setRecentlyViewedIds([]);try{localStorage.removeItem(recentlyViewedStorageKey)}catch{/* Optional */}}}>Clear history</button>
           <div className="product-grid">
             {recentlyViewedProducts.map((item) => <ProductCard key={item.id} product={item} />)}
           </div>

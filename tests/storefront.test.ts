@@ -37,6 +37,13 @@ test("a failed collection request provides retry, never a zero-results explanati
   assert.doesNotMatch(html, /No pieces match|Clear filters|new edit is on/);
 });
 
+test("a background failure distinguishes saved products from an initial outage",()=>{
+ const html=feedback({error:"timeout",matches:4,total:4});
+ assert.match(html,/last available collection/);
+ assert.match(html,/Try again/);
+ assert.doesNotMatch(html,/new edit is on/);
+});
+
 test("retrying an empty collection shows loading without stale error or empty-result messages", () => {
   const html = feedback({ loading: true, error: "Network unavailable" });
   assert.match(html, /collection is loading/);

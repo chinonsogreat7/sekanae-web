@@ -1,3 +1,4 @@
+import {flagPayment,lockStock} from "../services/reservations.js";
 import { randomUUID } from "node:crypto";
 import { getPool } from "../db/pool.js";
 import {
@@ -25,9 +26,10 @@ export type CompleteStripePaymentResult = {
 // A late session-create response or expiration must never undo a paid order.
 export async function trackCheckoutSession(orderId: string, reference: string, expired = false) {
   await getPool().query(
-    `update orders set payment_status = $3, payment_provider = 'stripe', payment_reference = $2, updated_at = now()
+    `with changed as (update orders set payment_status = $3, payment_provider = 'stripe', payment_reference = $2, updated_at = now()
        where id = $1 and status = 'pending' and payment_status in ('unpaid','requires_action','failed')
-       and (not $4::boolean or payment_reference = $2)`,
+       and (not $4::boolean or payment_reference = $2) returning id)
+     delete from inventory_holds where $4::boolean and order_id in(select id from changed) and attempt<>$2`,
     [orderId, reference, expired ? "failed" : "requires_action", expired],
   );
 }
@@ -98,17 +100,20 @@ export async function completeStripePaymentInDatabase(input: CompleteStripePayme
       [input.orderId],
     );
 
+    await lockStock(client,input.orderId);
+    await client.query("delete from inventory_holds where order_id=$1",[input.orderId]);
     for (const item of itemsResult.rows) {
       const inventoryResult = await client.query<{ quantity: number }>(
         `
           update inventory
           set
+            variants = case when variants is null then null else jsonb_set(variants,array[$3::text],to_jsonb((variants->>$3)::int-$2::int)) end,
             quantity = quantity - $2,
             updated_at = now()
-          where product_id = $1 and quantity >= $2
+          where product_id = $1 and quantity >= $2 and (variants is null or (variants->>$3)::int >= $2)
           returning quantity
         `,
-        [item.product_id, item.quantity],
+        [item.product_id, item.quantity,item.color],
       );
 
       if (!inventoryResult.rows[0]) {
@@ -139,6 +144,7 @@ export async function completeStripePaymentInDatabase(input: CompleteStripePayme
       [existingOrder.customer_email, existingOrder.currency, input.orderId, JSON.stringify(paidItems)],
     );
 
+    await client.query("update payment_issues set resolved_at=now() where order_id=$1 and resolved_at is null",[input.orderId]);
     const updatedOrderResult = await client.query<OrderRow>(
       `
         update orders
@@ -163,6 +169,7 @@ export async function completeStripePaymentInDatabase(input: CompleteStripePayme
     };
   } catch (error) {
     await client.query("rollback");
+    await flagPayment(client,input.orderId);
     throw error;
   } finally {
     client.release();

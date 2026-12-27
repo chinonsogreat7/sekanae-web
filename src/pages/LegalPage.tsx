@@ -1,3 +1,4 @@
+import {Returns} from "../components/Returns";
 import { destinations } from "../../packages/catalog/src/destinations";
 import { Link } from "react-router-dom";
 import { pages } from "../utils/metadata";
@@ -35,6 +36,8 @@ function LegalPage({ path, updated, sections }: LegalPageProps) {
           <Link to="/client-care">Client Care</Link>
         </aside>
         <div className="legal-content">
+          {path==="/privacy"&&<article><h2>Shopping preferences</h2><p>Recently viewed pieces stay on this device until cleared. We use them and saved favourites to suggest pieces. Availability requests are separate from newsletter subscriptions. We delete pending requests after 180 days. Approved reviews display your rating and text publicly. Please omit personal details.</p></article>}
+          {path==="/returns"&&<Returns/>}
           {sections.map((section) => (
             <article key={section.title}>
               <h2>{section.title}</h2>
@@ -86,7 +89,7 @@ export function ReturnsPage() {
         },
         {
           title: "How to start a return",
-          body: "Contact Client Care with your order email, order number, item name, and reason for return. We will confirm eligibility and provide the next steps.",
+          body: "Sign in above with your order email to request a return, or contact Client Care with your order email, order number, item name, and reason for return. We will confirm eligibility and provide the next steps.",
         },
         {
           title: "Final sale items",

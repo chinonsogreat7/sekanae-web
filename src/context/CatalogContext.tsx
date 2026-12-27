@@ -3,6 +3,7 @@ import type { Product } from "../data/catalog";
 
 export type CatalogState = {
   products: Product[];
+  planned: boolean;
   error: string | null;
   loading: boolean;
   retry: () => void;

@@ -19,8 +19,8 @@ export function CatalogFeedback({ loading, error, total, matches, retry, clearFi
   if (error && !loading) {
     return <div className="catalog-feedback" role="status" aria-live="polite">
       <p className="microcopy">A moment, please</p>
-      <h2>The collection couldn’t load</h2>
-      <p>Please try again to see the latest pieces.</p>
+      <h2>{total?"We couldn’t refresh these pieces":"The collection couldn’t load"}</h2>
+      <p>{total?"You’re viewing the last available collection. Prices and stock are checked at checkout.":"Please try again to see the latest pieces."}</p>
       <button type="button" className="secondary-button" onClick={retry}>Try again</button>
     </div>;
   }

@@ -27,6 +27,7 @@ const envSchema = z.object({
   ADMIN_MFA_KEY: z.string().regex(/^[a-fA-F0-9]{64}$/).optional(),
   ADMIN_API_KEY: z.string().min(16).optional(),
   DATABASE_URL: z.string().url().optional(),
+  SENTRY_DSN: z.string().url().optional(),
   RESEND_API_KEY: z.string().min(1).optional(),
   EMAIL_FROM: z.string().default("Sekanae <orders@sekanae.co>"),
   ADMIN_EMAIL: z.string().email().optional(),
@@ -54,3 +55,7 @@ const envSchema = z.object({
 });
 
 export const config = envSchema.parse(rawEnv);
+if(process.env.DEPLOYMENT_STAGE==="staging"&&(
+ (config.STRIPE_SECRET_KEY&&!config.STRIPE_SECRET_KEY.startsWith("sk_test_"))||
+ config.RESEND_API_KEY||["sekanae.co","www.sekanae.co"].includes(new URL(config.WEB_ORIGIN).hostname)
+))throw new Error("Staging requires test Stripe credentials, email disabled and a separate web origin.");
