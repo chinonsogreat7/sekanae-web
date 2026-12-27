@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { requireAdmin } from "../auth/admin.js";
 import { ok } from "../http.js";
-import { getCustomerByEmailFromDatabase, listCustomersFromDatabase } from "../repositories/customer-repository.js";
+import { getCustomerByIdFromDatabase, listCustomersFromDatabase } from "../repositories/customer-repository.js";
 
 const customerListQuerySchema = z.object({
   q: z.string().min(1).optional(),
@@ -11,7 +11,7 @@ const customerListQuerySchema = z.object({
 });
 
 const customerParamsSchema = z.object({
-  email: z.string().email(),
+  id: z.string().uuid(),
 });
 
 export async function registerAdminCustomerRoutes(app: FastifyInstance) {
@@ -38,22 +38,22 @@ export async function registerAdminCustomerRoutes(app: FastifyInstance) {
     return ok(items, { total, limit: query.limit, offset: query.offset });
   });
 
-  app.get("/admin/customers/:email", {
+  app.get("/admin/customers/:id", {
     schema: {
       tags: ["Admin"],
       summary: "Get customer profile",
       security: [{ bearerAuth: [] }],
       params: {
         type: "object",
-        required: ["email"],
+        required: ["id"],
         properties: {
-          email: { type: "string", format: "email" },
+          id: { type: "string", format: "uuid" },
         },
       },
     },
   }, async (request, reply) => {
-    const { email } = customerParamsSchema.parse(request.params);
-    const customer = await getCustomerByEmailFromDatabase(email);
+    const { id } = customerParamsSchema.parse(request.params);
+    const customer = await getCustomerByIdFromDatabase(id);
 
     if (!customer) {
       return reply.status(404).send({

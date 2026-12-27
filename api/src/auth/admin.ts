@@ -5,22 +5,25 @@ import { sessionCookie } from "./browser.js";
 import { getPool, hasDatabase } from "../db/pool.js";
 import { getAdminPasswordOverrideHash } from "../repositories/security-repository.js";
 
-type AdminAuthResult =
-  | {
-      ok: true;
-      email: string;
-    }
-  | {
-      ok: false;
-      statusCode: number;
-      code: string;
-      message: string;
-    };
+import type { PoolClient } from "pg";
+import { canRequest, type StudioRole } from "../../../packages/admin/src/permissions.js";
+
+export type Identity = { email: string; role: StudioRole; sessionId?: string; mfaVerified: boolean };
+const identities = new WeakMap<FastifyRequest, Identity>();
+
+export function identity(request: FastifyRequest) {
+  const actor = identities.get(request);
+  if (!actor) throw new Error("No authenticated identity");
+  return actor;
+}
+export function getAdminActorEmail(request: FastifyRequest) {
+  return identity(request).email;
+}
 
 const passwordHashAlgorithm = "pbkdf2_sha256";
 
 function getAdminLoginEmail() {
-  return config.ADMIN_LOGIN_EMAIL ?? config.ADMIN_EMAIL;
+  return (config.ADMIN_LOGIN_EMAIL ?? config.ADMIN_EMAIL)?.trim().toLowerCase();
 }
 
 export function getConfiguredAdminEmail() {
@@ -38,11 +41,14 @@ function digest(token: string) {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
 
-export async function issueAdminSession(email: string) {
+export async function issueAdminSession(email: string, mfaVerified: boolean, client: PoolClient) {
   const token = crypto.randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + config.ADMIN_SESSION_TTL_SECONDS * 1000);
-  await getPool().query("delete from admin_sessions where expires_at <= now()");
-  await getPool().query("insert into admin_sessions(token_hash, email, expires_at) values ($1, $2, $3)", [digest(token), email, expiresAt]);
+  await client.query("delete from admin_sessions where expires_at <= now()");
+  await client.query(
+    "insert into admin_sessions(token_hash,email,expires_at,mfa_verified) values ($1,$2,$3,$4)",
+    [digest(token), email, expiresAt, mfaVerified],
+  );
   return { token, expiresAt: expiresAt.toISOString() };
 }
 
@@ -51,21 +57,29 @@ export async function revokeAdminSession(request: FastifyRequest) {
   if (token) await getPool().query("delete from admin_sessions where token_hash = $1", [digest(token)]);
 }
 
-function verifyPasswordHash(password: string, storedHash: string) {
+export function verifyPasswordHash(password: string, storedHash: string) {
   const [algorithm, iterationsValue, salt, hash] = storedHash.split("$");
   const iterations = Number(iterationsValue);
 
-  if (algorithm !== passwordHashAlgorithm || !Number.isInteger(iterations) || iterations < 100_000 || !salt || !hash) {
+  if (
+    algorithm !== passwordHashAlgorithm ||
+    !Number.isInteger(iterations) ||
+    iterations < 100_000 ||
+    !salt ||
+    !hash
+  ) {
     return false;
   }
 
-  const derivedHash = crypto.pbkdf2Sync(password, Buffer.from(salt, "base64url"), iterations, 32, "sha256").toString("base64url");
+  const derivedHash = crypto
+    .pbkdf2Sync(password, Buffer.from(salt, "base64url"), iterations, 32, "sha256")
+    .toString("base64url");
   return safeEqual(derivedHash, hash);
 }
 
-async function verifyAdminPassword(password: string) {
+export async function verifyAdminPassword(password: string, client?: PoolClient) {
   if (hasDatabase()) {
-    const overrideHash = await getAdminPasswordOverrideHash();
+    const overrideHash = await getAdminPasswordOverrideHash(client);
     if (overrideHash) return verifyPasswordHash(password, overrideHash);
   }
 
@@ -85,52 +99,62 @@ async function verifyAdminPassword(password: string) {
 export function createAdminPasswordHash(password: string) {
   const iterations = 310_000;
   const salt = crypto.randomBytes(16).toString("base64url");
-  const hash = crypto.pbkdf2Sync(password, Buffer.from(salt, "base64url"), iterations, 32, "sha256").toString("base64url");
+  const hash = crypto
+    .pbkdf2Sync(password, Buffer.from(salt, "base64url"), iterations, 32, "sha256")
+    .toString("base64url");
 
   return `${passwordHashAlgorithm}$${iterations}$${salt}$${hash}`;
 }
 
 async function getAdminAuthError(request: FastifyRequest) {
   const auth = request.headers.authorization;
-  if (config.ADMIN_API_KEY && auth?.startsWith("Bearer ") && safeEqual(auth.slice(7), config.ADMIN_API_KEY)) return;
-
-  const token = sessionCookie(request, "admin");
-  if (token && hasDatabase()) {
-    const session = await getPool().query(
-      "select 1 from admin_sessions where token_hash = $1 and email = $2 and expires_at > now()",
-      [digest(token), getAdminLoginEmail()],
-    );
-    if (session.rowCount) return;
+  if (config.ADMIN_API_KEY && auth?.startsWith("Bearer ") && safeEqual(auth.slice(7), config.ADMIN_API_KEY)) {
+    identities.set(request, {
+      email: "integration+" + (getAdminLoginEmail() ?? "studio@localhost"),
+      role: "owner",
+      mfaVerified: false,
+    });
+  } else {
+    const token = sessionCookie(request, "admin");
+    if (token && hasDatabase()) {
+      const {
+        rows: [row],
+      } = await getPool().query(
+        `select s.id, lower(s.email) as email, s.mfa_verified, a.role
+         from admin_sessions s left join studio_accounts a on a.email=lower(s.email)
+         where s.token_hash=$1 and s.expires_at>now() and coalesce(a.enabled,true)
+           and (a.mfa_secret is null or s.mfa_verified)`,
+        [digest(token)],
+      );
+      if (row) {
+        const owner = row.email === getAdminLoginEmail();
+        if (
+          (owner && (!row.role || row.role === "owner")) ||
+          (!owner && row.role && row.role !== "owner" && row.mfa_verified)
+        ) {
+          identities.set(request, {
+            email: row.email,
+            role: owner ? "owner" : row.role,
+            sessionId: row.id,
+            mfaVerified: row.mfa_verified,
+          });
+        }
+      }
+    }
   }
-
-  return { statusCode: 401, error: { code: "UNAUTHORIZED", message: "Sign in to continue." } };
-}
-
-// All authorized requests currently belong to the one configured studio account.
-export const getAdminActorEmail: (request: FastifyRequest) => string | undefined = getAdminLoginEmail;
-
-export async function authenticateAdminCredentials(email: string, password: string): Promise<AdminAuthResult> {
-  const expectedEmail = getAdminLoginEmail();
-
-  if (!expectedEmail || (!config.ADMIN_PASSWORD_HASH && !config.ADMIN_PASSWORD)) {
+  const actor = identities.get(request);
+  if (!actor) return { statusCode: 401, error: { code: "UNAUTHORIZED", message: "Sign in to continue." } };
+  const path = request.routeOptions.url ?? "";
+  if (
+    (!actor.sessionId && (path.startsWith("/api/admin/security") || path.startsWith("/api/admin/team"))) ||
+    (path.startsWith("/api/admin/team") && !actor.mfaVerified) ||
+    (path !== "/api/admin/session" && !canRequest(actor.role, request.method, path, request.body))
+  ) {
     return {
-      ok: false,
-      statusCode: config.NODE_ENV === "production" ? 500 : 401,
-      code: "ADMIN_CREDENTIALS_REQUIRED",
-      message: "Set ADMIN_LOGIN_EMAIL and ADMIN_PASSWORD_HASH before using admin login.",
+      statusCode: 403,
+      error: { code: "FORBIDDEN", message: "This action is unavailable for your account." },
     };
   }
-
-  if (email.trim().toLowerCase() !== expectedEmail.toLowerCase() || !(await verifyAdminPassword(password))) {
-    return {
-      ok: false,
-      statusCode: 401,
-      code: "UNAUTHORIZED",
-      message: "Invalid email or password.",
-    };
-  }
-
-  return { ok: true, email: expectedEmail };
 }
 
 export async function requireAdminToken(request: FastifyRequest, reply: FastifyReply) {

@@ -19,6 +19,7 @@ const studioRoutes = [
   "admin/markets",
   "admin/settings",
   "admin/audit",
+  "admin/security",
   "sekanae-studio",
   "sekanae-studio/products",
   "sekanae-studio/products/new",
@@ -31,6 +32,7 @@ const studioRoutes = [
   "sekanae-studio/markets",
   "sekanae-studio/settings",
   "sekanae-studio/audit",
+  "sekanae-studio/security",
 ].map(route => "/" + route);
 const sitemap = new Set();
 const escape = text => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");

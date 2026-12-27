@@ -15,6 +15,7 @@ const replyStatuses = ["not_replied", "reply_needed", "replied"] as const;
 
 const listQuerySchema = z.object({
   status: z.enum(statuses).optional(),
+  unanswered: z.literal("true").optional().transform(Boolean),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -59,7 +60,7 @@ export async function registerAdminConciergeRoutes(app: FastifyInstance) {
       entityType: "concierge_request",
       entityId: id,
       summary: `Updated concierge request ${updated.topic}`,
-      metadata: payload,
+      metadata: { status: payload.status, reply: payload.replyStatus, noteChanged: payload.adminNotes !== undefined },
     });
 
     return ok(updated);

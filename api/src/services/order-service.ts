@@ -5,7 +5,6 @@ import {
   getOrderByIdFromDatabase,
   getOrderForCustomerFromDatabase,
   listOrdersFromDatabase,
-  updateOrderInDatabase,
 } from "../repositories/order-repository.js";
 import { validateCart, type CartValidationInput, type ValidatedCartItem } from "./cart-service.js";
 import { sendOrderCreatedEmails } from "./email-service.js";
@@ -98,6 +97,7 @@ export type Order = {
 };
 
 export type OrderListFilters = {
+  refund?: "pending" | "exclude_pending";
   q?: string;
   paymentStatus?: PaymentStatus;
   from?: string;
@@ -106,14 +106,6 @@ export type OrderListFilters = {
   email?: string;
   limit?: number;
   offset?: number;
-};
-
-export type UpdateOrderInput = {
-  status?: OrderStatus;
-  paymentStatus?: PaymentStatus;
-  paymentProvider?: string;
-  paymentReference?: string;
-  notes?: string;
 };
 
 export class OrderServiceError extends Error {
@@ -205,8 +197,4 @@ export async function getOrderById(orderId: string): Promise<Order | undefined> 
 
 export async function listOrders(filters: OrderListFilters): Promise<{ items: Order[]; total: number }> {
   return listOrdersFromDatabase(filters);
-}
-
-export async function updateOrder(orderId: string, input: UpdateOrderInput): Promise<Order | undefined> {
-  return updateOrderInDatabase(orderId, input);
 }

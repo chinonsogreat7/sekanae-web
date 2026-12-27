@@ -1,7 +1,7 @@
+import type { PoolClient } from "pg";
 import { getPool } from "../db/pool.js";
 
-export async function getAdminPasswordOverrideHash() {
-  const pool = getPool();
+export async function getAdminPasswordOverrideHash(pool: PoolClient | ReturnType<typeof getPool> = getPool()) {
   const result = await pool.query<{ password_hash: string }>(
     "select password_hash from admin_password_overrides where id = 'primary' limit 1",
   );
@@ -9,11 +9,9 @@ export async function getAdminPasswordOverrideHash() {
   return result.rows[0]?.password_hash;
 }
 
-export async function setAdminPasswordOverrideHash(passwordHash: string, actorEmail?: string) {
-  const pool = getPool();
+export async function setAdminPasswordOverrideHash(passwordHash: string, actorEmail: string, pool: PoolClient) {
   await pool.query(
     `
-      with revoked as (delete from admin_sessions)
       insert into admin_password_overrides (id, password_hash, updated_by)
       values ('primary', $1, $2)
       on conflict (id) do update set

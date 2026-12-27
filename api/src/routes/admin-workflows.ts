@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { savedWorkSchema, type SavedWork } from "../../../packages/admin/src/workflows.js";
-import { getAdminActorEmail, requireAdmin } from "../auth/admin.js";
+import { getAdminActorEmail, identity, requireAdmin } from "../auth/admin.js";
 import { getPool } from "../db/pool.js";
 import { ok } from "../http.js";
 
@@ -13,6 +13,19 @@ function mapWork(row: WorkRow) { return { id: row.id, kind: row.kind, name: row.
 const schema = { tags: ["Admin"], security: [{ bearerAuth: [] }] };
 export async function registerAdminWorkflowRoutes(app: FastifyInstance) {
   app.addHook("preValidation", requireAdmin);
+  app.addHook("preValidation", async (request, reply) => {
+    const actor = identity(request);
+    if (actor.role === "owner") return;
+    const allowed = actor.role === "catalog" ? "csv_review" : "order_view";
+    const { id } = request.params as { id?: string };
+    const kind = (request.body as {kind?: string} | undefined)?.kind ?? (request.query as {kind?: string}).kind;
+    if (kind && kind !== allowed) return reply.code(403).send({error:{message:"Unavailable saved work type."}});
+    if (id) {
+      const saved = await getPool().query("select kind from admin_saved_work where id=$1 and actor_email=$2",
+        [idSchema.parse(request.params).id, actor.email]);
+      if (saved.rows[0]?.kind !== allowed) return reply.code(404).send({error:{message:"Saved work not found."}});
+    }
+  });
   app.get("/admin/saved-work", { schema }, async (request) => {
     const { kind } = z.object({ kind: z.enum(["order_view", "csv_review"]) }).parse(request.query);
     const result = await getPool().query<WorkRow>("select id,kind,name,revision,updated_at from admin_saved_work where actor_email=$1 and kind=$2 order by updated_at desc", [getAdminActorEmail(request)?.toLowerCase() ?? "admin", kind]);
