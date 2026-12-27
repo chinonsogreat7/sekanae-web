@@ -2,6 +2,8 @@
 
 Sekanae ecommerce storefront built with React, TypeScript, and Vite.
 
+Use Node.js 22.12 or newer in the 22.x line to match CI. Install from the committed lockfile with `npm ci`.
+
 ## Scripts
 
 - `npm run dev` starts the local development server.
