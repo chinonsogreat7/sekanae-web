@@ -5,6 +5,16 @@ import { staffRoles, type StaffRole, type StudioRole } from "../../packages/admi
 type Access = {
   mfaAvailable: boolean;
   mfaVerified: boolean;
+  trustedSignIn: boolean;
+  recoveryCodesRemaining: number;
+  devices: {
+    id: string;
+    browser: string;
+    current: boolean;
+    createdAt: string;
+    lastUsedAt: string;
+    expiresAt: string;
+  }[];
   sessions: {
     id: string;
     current: boolean;
@@ -32,18 +42,24 @@ export function SecurityPanel({
   email,
   children,
   onUpdate,
+  onCodes,
+  onSignedOut,
 }: {
   request: AdminRequest;
   role: StudioRole;
   email: string;
   children: ReactNode;
   onUpdate: () => void;
+  onCodes: (codes: string[]) => void;
+  onSignedOut: () => void;
 }) {
   const [info, setInfo] = useState<Access>();
   const [members, setMembers] = useState<Member[]>([]);
   const [password, setPassword] = useState("");
   const [setupKey, setSetupKey] = useState("");
   const [code, setCode] = useState("");
+  const [trustDevice, setTrustDevice] = useState(false);
+  const [verification, setVerification] = useState<"verify" | "recovery-codes">();
   const [staffEmail, setStaffEmail] = useState("");
   const [staffRole, setStaffRole] = useState<StaffRole>("support");
   const [invitation, setInvitation] = useState<{ email: string; key: string }>();
@@ -72,11 +88,13 @@ export function SecurityPanel({
     return () => controller.abort();
   }, [role, version]);
 
-  async function run(task: () => Promise<string>) {
+  async function run(task: () => Promise<string | void>) {
     setBusy(true);
     setMessage("");
     try {
-      setMessage(await task());
+      const status = await task();
+      if (status === undefined) return;
+      setMessage(status);
       onUpdate();
       setVersion((v) => v + 1);
     } catch (err) {
@@ -96,7 +114,7 @@ export function SecurityPanel({
             : "Revoke sessions") +
           " for " +
           member.email +
-          "? This signs them out.",
+          "? This signs them out and removes all trusted browsers.",
       )
     )
       return;
@@ -110,20 +128,121 @@ export function SecurityPanel({
     });
   }
 
+  function selectVerification(action?: "verify" | "recovery-codes") {
+    setPassword("");
+    setCode("");
+    setMessage("");
+    setVerification(action);
+  }
+
+  function revokeDevice(id: string, current: boolean) {
+    const target = id === "all" ? "all browsers" : "this browser";
+    const warning = current ? " You’ll be signed out too." : "";
+    if (!window.confirm("Remove trust and end sessions for " + target + "?" + warning)) return;
+    void run(async () => {
+      const { data } = await request<{ signedOut: boolean }>("/api/admin/security/devices/" + id, {
+        method: "DELETE",
+      });
+      if (data.signedOut) return onSignedOut();
+      return "Browser trust revoked.";
+    });
+  }
+
   return (
     <div className="studio-security">
       <article className="admin-panel">
         <div className="panel-heading">
           <h2>Account security</h2>
-          <button onClick={() => setVersion((v) => v + 1)}>Refresh</button>
+          <button disabled={busy} onClick={() => setVersion((v) => v + 1)}>
+            Refresh
+          </button>
         </div>
         <p>
           {email} · {role}
         </p>
         <p role="status">{busy ? "Updating…" : message}</p>
         {info &&
-          (info.mfaVerified ? (
-            <strong>Authenticator enabled</strong>
+          (info.mfaVerified || info.trustedSignIn ? (
+            <>
+              <strong>Authenticator enabled</strong>
+              {info.trustedSignIn && (
+                <>
+                  <p>
+                    You signed in with a trusted browser. Verify your authenticator to change your password
+                    {role === "owner" && " or manage staff"}.
+                  </p>
+                  {!verification && (
+                    <button disabled={busy} onClick={() => selectVerification("verify")}>
+                      Verify authenticator
+                    </button>
+                  )}
+                </>
+              )}
+              {verification !== "verify" && (
+                <div>
+                  <h3>Recovery codes</h3>
+                  <p>
+                    {info.recoveryCodesRemaining
+                      ? info.recoveryCodesRemaining +
+                        (info.recoveryCodesRemaining === 1
+                          ? " unused code remaining."
+                          : " unused codes remaining.")
+                      : "You have no recovery codes. Generate a set in case you lose your authenticator."}
+                  </p>
+                </div>
+              )}
+              {!verification ? (
+                <button disabled={busy} onClick={() => selectVerification("recovery-codes")}>
+                  {info.recoveryCodesRemaining ? "Replace recovery codes" : "Generate recovery codes"}
+                </button>
+              ) : (
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void run(async () => {
+                      const { data } = await request<{ recoveryCodes?: string[] }>(
+                        "/api/admin/security/" + verification,
+                        {
+                          method: "POST",
+                          body: JSON.stringify({ currentPassword: password, code }),
+                        },
+                      );
+                      selectVerification();
+                      if (data.recoveryCodes) onCodes(data.recoveryCodes);
+                      return data.recoveryCodes
+                        ? "New recovery codes generated."
+                        : "Authenticator verified for this session.";
+                    });
+                  }}
+                >
+                  {verification === "recovery-codes" && (
+                    <p>
+                      Generating ten new codes immediately invalidates any previous codes. You’ll see the new
+                      set once.
+                    </p>
+                  )}
+                  <label>
+                    Confirm your password
+                    <input
+                      type="password"
+                      autoComplete="current-password"
+                      required
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                    />
+                  </label>
+                  <AuthenticatorFields code={code} onCode={setCode} />
+                  <div className="studio-actions">
+                    <button disabled={busy}>
+                      {verification === "verify" ? "Verify for this session" : "Generate new codes"}
+                    </button>
+                    <button type="button" disabled={busy} onClick={() => selectVerification()}>
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
+            </>
           ) : !info.mfaAvailable ? (
             <p>Set ADMIN_MFA_KEY on the API to enable authenticator setup and staff access.</p>
           ) : (
@@ -131,17 +250,19 @@ export function SecurityPanel({
               onSubmit={(event) => {
                 event.preventDefault();
                 void run(async () => {
-                  const { data } = await request<{ setupKey?: string; enabled: boolean }>(
-                    "/api/admin/security/authenticator",
-                    {
-                      method: "POST",
-                      body: JSON.stringify({ currentPassword: password, code: code || undefined }),
-                    },
-                  );
+                  const { data } = await request<{
+                    setupKey?: string;
+                    enabled: boolean;
+                    recoveryCodes?: string[];
+                  }>("/api/admin/security/authenticator", {
+                    method: "POST",
+                    body: JSON.stringify({ currentPassword: password, code: code || undefined, trustDevice }),
+                  });
                   setSetupKey(data.setupKey ?? "");
                   if (data.enabled) {
                     setPassword("");
                     setCode("");
+                    if (data.recoveryCodes) onCodes(data.recoveryCodes);
                   }
                   return data.enabled
                     ? "Authenticator enabled. Other sessions have been signed out."
@@ -160,13 +281,80 @@ export function SecurityPanel({
                   onChange={(e) => setPassword(e.target.value)}
                 />
               </label>
-              {setupKey && <AuthenticatorFields setupKey={setupKey} code={code} onCode={setCode} />}
+              {setupKey && (
+                <>
+                  <AuthenticatorFields setupKey={setupKey} code={code} onCode={setCode} />
+                  <TrustBrowserField checked={trustDevice} onChange={setTrustDevice} />
+                </>
+              )}
               <button disabled={busy}>{setupKey ? "Confirm authenticator" : "Set up authenticator"}</button>
             </form>
           ))}
       </article>
+      {info && (info.mfaVerified || info.trustedSignIn) && (
+        <article className="admin-panel">
+          <div className="panel-heading">
+            <h2>Trusted browsers</h2>
+            {info.devices.length > 1 && (
+              <button
+                disabled={busy}
+                onClick={() =>
+                  revokeDevice(
+                    "all",
+                    info.devices.some((device) => device.current),
+                  )
+                }
+              >
+                Revoke all
+              </button>
+            )}
+          </div>
+          <p>
+            Trusted browsers can sign in with your password for 30 days. Revoking trust ends their linked
+            sessions.
+          </p>
+          {!info.devices.length && (
+            <p>
+              No trusted browsers. Select “Trust this browser” the next time you sign in with an
+              authenticator.
+            </p>
+          )}
+          {info.devices.map((device) => (
+            <div className="studio-member" key={device.id}>
+              <div>
+                <strong>
+                  {device.browser}
+                  {device.current && " · This browser"}
+                </strong>
+                <p>
+                  Last used {new Date(device.lastUsedAt).toLocaleString()} · Expires{" "}
+                  {new Date(device.expiresAt).toLocaleString()}
+                </p>
+              </div>
+              <button
+                disabled={busy}
+                onClick={() => revokeDevice(device.id, device.current)}
+                aria-label={
+                  "Revoke trust for " +
+                  (device.current
+                    ? "this browser"
+                    : device.browser + " added " + new Date(device.createdAt).toLocaleString())
+                }
+              >
+                Revoke trust
+              </button>
+            </div>
+          ))}
+        </article>
+      )}
       <article className="admin-panel">
         <h2>Active sessions</h2>
+        {!!info?.devices.length && (
+          <p>
+            Signing out a session keeps its browser trusted. Revoke trust above to require an authenticator
+            next time.
+          </p>
+        )}
         {info?.sessions.map((session) => (
           <div className="studio-member" key={session.id}>
             <div>
@@ -192,12 +380,16 @@ export function SecurityPanel({
           </div>
         ))}
       </article>
-      {children}
+      {info && !info.trustedSignIn && children}
       {role === "owner" && (
         <article className="admin-panel">
           <h2>Staff access</h2>
           {!info?.mfaVerified ? (
-            <p>Enable your authenticator before adding staff.</p>
+            <p>
+              {info?.trustedSignIn
+                ? "Verify your authenticator above to manage staff."
+                : "Enable your authenticator before adding staff."}
+            </p>
           ) : (
             <>
               <p>
@@ -265,7 +457,7 @@ export function SecurityPanel({
                       >
                         {roles}
                       </select>
-                      <button disabled={busy || !member.sessions} onClick={() => update(member, "revoke")}>
+                      <button disabled={busy} onClick={() => update(member, "revoke")}>
                         Sign out all
                       </button>
                       <button
@@ -295,6 +487,24 @@ export function SecurityPanel({
         </article>
       )}
     </div>
+  );
+}
+
+export function TrustBrowserField({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <label className="studio-trust">
+      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+      <span>
+        Trust this browser for 30 days
+        <small>Use only on a private device. Signing out keeps this browser trusted.</small>
+      </span>
+    </label>
   );
 }
 

@@ -123,7 +123,7 @@ test("Studio operations", { skip: !database }, async (t) => {
       assert.equal((await get("dashboard")).json().data.metrics.queues.replies, 2);
       await pool.query("delete from concierge_requests where id=any($1::text[])", [ids]);
     });
-    await t.test("MFA, staff activation, scoped changes and session revocation", async () => {
+    await t.test("MFA, staff activation, scoped changes and session revocation", async (auth) => {
       const { TOTP } = await import("otpauth");
       const request = (url: string, cookie: string, method = "GET", payload?: object) =>
         app.inject({
@@ -132,15 +132,24 @@ test("Studio operations", { skip: !database }, async (t) => {
           headers: { "x-sekanae-client": "storefront", cookie },
           payload,
         });
-      const cookieOf = (res: { headers: Record<string, unknown> }) =>
-        String(res.headers["set-cookie"]).split(";")[0];
-      const login = (email: string, password: string, extra: object = {}) =>
-        request("session", "", "POST", { email, password, ...extra });
+      const cookieOf = (res: { cookies: { name: string; value: string }[] }, name = "sekanae_admin") => {
+        const cookie = res.cookies.find((entry) => entry.name === name);
+        assert.ok(cookie?.value, "expected cookie " + name);
+        return name + "=" + cookie.value;
+      };
+      const login = (email: string, password: string, extra: object = {}, cookie = "") =>
+        request("session", cookie, "POST", { email, password, ...extra });
       const owner = "owner@example.test",
         currentPassword = "local-owner-password";
       const signed = await login(owner, currentPassword);
       assert.equal(signed.statusCode, 200, signed.body);
       const first = cookieOf(signed);
+      assert.equal((await login(owner, currentPassword, { trustDevice: true })).statusCode, 400);
+      assert.equal(
+        (await request("security/recovery-codes", first, "POST", { currentPassword, code: "000000" }))
+          .statusCode,
+        403,
+      );
       assert.equal((await request("team", first)).statusCode, 403);
       const setup = await request("security/authenticator", first, "POST", { currentPassword });
       const secret = setup.json().data.setupKey;
@@ -148,12 +157,19 @@ test("Studio operations", { skip: !database }, async (t) => {
       const enabled = await request("security/authenticator", first, "POST", { currentPassword, code });
       assert.equal(enabled.statusCode, 200, enabled.body);
       const admin = cookieOf(enabled);
+      const initialCodes: string[] = enabled.json().data.recoveryCodes;
+      assert.equal(new Set(initialCodes).size, 10);
+      assert.equal((await request("security", admin)).json().data.recoveryCodesRemaining, 10);
+      assert.ok(!(await request("security", admin)).body.includes(initialCodes[0]));
+      assert.equal((await get("security")).statusCode, 403);
       assert.equal((await request("session", first)).statusCode, 401);
       assert.equal((await login(owner, currentPassword)).statusCode, 202);
       assert.equal((await login(owner, currentPassword, { code })).statusCode, 401);
       const hold = (planned: boolean) => request("dashboard/holding-page", admin, "PUT", { planned });
       assert.equal((await hold(true)).statusCode, 409);
-      const published = await pool.query("update products set status='draft' where active and status='published' returning id");
+      const published = await pool.query(
+        "update products set status='draft' where active and status='published' returning id",
+      );
       assert.ok(published.rowCount);
       assert.equal((await hold(true)).statusCode, 200);
       const planned = async () => (await get("dashboard")).json().data.metrics.plannedHold;
@@ -176,15 +192,29 @@ test("Studio operations", { skip: !database }, async (t) => {
       const activation = await login(staff, temporary, {
         code: new TOTP({ secret: staffKey }).generate(),
         newPassword: "local-staff-password",
+        trustDevice: true,
       });
       assert.equal(activation.statusCode, 200, activation.body);
+      const staffCodes = activation.json().data.recoveryCodes;
+      assert.equal(staffCodes.length, 10);
+      const staffTrust = cookieOf(activation, "sekanae_admin_trust");
+      assert.equal((await login(owner, currentPassword, {}, staffTrust)).statusCode, 202);
+      assert.equal(
+        (await login(staff, "local-staff-password", { recoveryCode: initialCodes[0] })).statusCode,
+        401,
+      );
+      const staffDevice = (await request("security", cookieOf(activation))).json().data.devices[0];
+      assert.equal((await request("security/devices/" + staffDevice.id, admin, "DELETE")).statusCode, 404);
       assert.equal((await login(staff, temporary)).statusCode, 401);
       const support = cookieOf(activation);
       assert.equal((await request("session", support)).json().data.role, "support");
       for (const route of ["team", "products", "settings", "dashboard", "audit"])
         assert.equal((await request(route, support)).statusCode, 403, route);
       assert.equal((await request("customers", support)).statusCode, 200);
-      assert.equal((await request("dashboard/holding-page", support, "PUT", { planned: true })).statusCode, 403);
+      assert.equal(
+        (await request("dashboard/holding-page", support, "PUT", { planned: true })).statusCode,
+        403,
+      );
       assert.equal((await request("saved-work?kind=csv_review", support)).statusCode, 403);
       assert.equal((await request("saved-work?kind=order_view", support)).statusCode, 200);
       assert.equal(
@@ -199,7 +229,15 @@ test("Studio operations", { skip: !database }, async (t) => {
       );
       const logs = (await request("audit", admin)).json().data;
       assert.ok(logs.some((log: { actorEmail: string }) => log.actorEmail === staff));
-      for (const value of [temporary, secret, staffKey, "Sample note"])
+      for (const value of [
+        temporary,
+        secret,
+        staffKey,
+        staffCodes[0],
+        initialCodes[0],
+        staffTrust.split("=")[1],
+        "Sample note",
+      ])
         assert.equal(JSON.stringify(logs).includes(value), false);
       const person = (await request("team", admin)).json().data[0];
       assert.equal(
@@ -208,6 +246,7 @@ test("Studio operations", { skip: !database }, async (t) => {
         200,
       );
       assert.equal((await request("session", support)).statusCode, 401);
+      assert.equal((await login(staff, "local-staff-password", {}, staffTrust)).statusCode, 202);
       const { studioTransaction } = await import("../src/auth/studio-login.js");
       const { issueAdminSession } = await import("../src/auth/admin.js");
       const sessionFor = async (email: string) => {
@@ -241,13 +280,197 @@ test("Studio operations", { skip: !database }, async (t) => {
       assert.equal(change.statusCode, 200, change.body);
       assert.equal((await request("session", catalog)).statusCode, 401);
       assert.equal((await request("session", cookieOf(change))).statusCode, 200);
+      const staffRecovery = await login(staff, "new-staff-password", { recoveryCode: staffCodes[1] });
+      assert.equal(staffRecovery.statusCode, 202);
+      assert.equal((await request("session", cookieOf(change))).statusCode, 401);
+      const staffReplacement = await login(
+        staff,
+        "new-staff-password",
+        {
+          finishRecovery: true,
+          code: new TOTP({ secret: staffRecovery.json().data.setupKey }).generate(),
+          trustDevice: true,
+        },
+        cookieOf(staffRecovery, "sekanae_admin_recovery"),
+      );
+      assert.equal(staffReplacement.json().data.role, "catalog");
+      assert.equal(staffReplacement.json().data.recoveryCodes.length, 10);
+      const remembered = await login(
+        staff,
+        "new-staff-password",
+        {},
+        cookieOf(staffReplacement, "sekanae_admin_trust"),
+      );
+      assert.equal((await request("products", cookieOf(remembered))).statusCode, 200);
+      assert.equal((await request("team", cookieOf(remembered))).statusCode, 403);
+      assert.equal((await request("orders", cookieOf(remembered))).statusCode, 403);
       assert.equal(
         (await request("team/" + person.id, admin, "PATCH", { action: "disable" })).statusCode,
         200,
       );
-      assert.equal((await request("session", cookieOf(change))).statusCode, 401);
+      assert.equal((await request("session", cookieOf(remembered))).statusCode, 401);
       assert.equal((await login(staff, "new-staff-password")).statusCode, 401);
       assert.equal((await request("session", admin)).statusCode, 200);
+      assert.equal(
+        (await pool.query("select 1 from studio_recovery_codes where account_id=$1", [person.id])).rowCount,
+        0,
+      );
+
+      // Advance the fixture to an unused step without sleeping for a real TOTP period.
+      const freshCode = async (key = secret) => {
+        await pool.query("update studio_accounts set last_step=0 where email=$1", [owner]);
+        return new TOTP({ secret: key }).generate();
+      };
+      const trust = async () => login(owner, currentPassword, { code: await freshCode(), trustDevice: true });
+      const trustCookie = (response: Awaited<ReturnType<typeof login>>) =>
+        cookieOf(response, "sekanae_admin_trust");
+
+      await auth.test(
+        "trust rotates, requires a password and cannot authorize team or password changes by itself",
+        async () => {
+          const optedIn = await trust();
+          const original = trustCookie(optedIn);
+          assert.equal(optedIn.cookies.find((c) => c.name === "sekanae_admin_trust")?.maxAge, 2592000);
+          assert.equal((await request("session", original)).statusCode, 401);
+          assert.equal((await request("session", cookieOf(optedIn), "DELETE")).statusCode, 200);
+          assert.equal((await login(owner, "wrong-password", {}, original)).statusCode, 401);
+          assert.equal((await login(owner, currentPassword, { code }, original)).statusCode, 401);
+          const before = (await request("security", admin)).json().data.devices[0];
+          const attempts = async () =>
+            (await pool.query("select attempts from studio_accounts where email=$1", [owner])).rows[0].attempts;
+          const failedChecks = await attempts();
+          assert.ok(failedChecks > 0);
+          const trusted = await login(owner, currentPassword, {}, original);
+          assert.equal(await attempts(), failedChecks);
+          assert.equal(trusted.statusCode, 200, trusted.body);
+          assert.equal(trusted.json().data.mfaVerified, false);
+          assert.notEqual(trustCookie(trusted), original);
+          assert.ok(!trusted.body.includes(trustCookie(trusted).split("=")[1]));
+          assert.equal((await login(owner, currentPassword, {}, original)).statusCode, 202);
+          const session = cookieOf(trusted);
+          const details = (await request("security", session)).json().data;
+          assert.equal(details.trustedSignIn, true);
+          assert.equal(details.devices[0].current, true);
+          assert.equal(details.devices[0].expiresAt, before.expiresAt);
+          assert.equal((await request("team", session)).statusCode, 403);
+          assert.equal(
+            (
+              await request("security/password", session, "POST", {
+                currentPassword,
+                newPassword: "should-never-take-effect",
+              })
+            ).statusCode,
+            403,
+          );
+          const verified = await request("security/verify", session, "POST", {
+            currentPassword,
+            code: await freshCode(),
+          });
+          assert.equal(verified.statusCode, 200, verified.body);
+          assert.equal((await request("team", cookieOf(verified))).statusCode, 200);
+          assert.equal((await request("session", session)).statusCode, 401);
+          const revoke = await request("security/devices/" + before.id, admin, "DELETE");
+          assert.equal(revoke.json().data.signedOut, false);
+          assert.equal((await request("session", cookieOf(verified))).statusCode, 401);
+          assert.equal((await login(owner, currentPassword, {}, trustCookie(trusted))).statusCode, 202);
+        },
+      );
+
+      await auth.test("device deadlines and bulk revocation are enforced server-side", async () => {
+        const device = await trust();
+        await pool.query("update studio_trusted_devices set expires_at=now()+interval '2 minutes'");
+        const browser = await login(owner, currentPassword, {}, trustCookie(device));
+        assert.ok(browser.cookies.find((c) => c.name === "sekanae_admin")!.maxAge! <= 120);
+        await pool.query("update studio_trusted_devices set expires_at=now()");
+        assert.equal((await request("session", cookieOf(browser))).statusCode, 401);
+        assert.equal((await login(owner, currentPassword, {}, trustCookie(browser))).statusCode, 202);
+        const a = await trust();
+        const b = await trust();
+        const revoked = await request("security/devices/all", cookieOf(a), "DELETE");
+        assert.equal(revoked.json().data.signedOut, true);
+        assert.ok(revoked.cookies.every((cookie) => cookie.maxAge === 0));
+        assert.equal((await request("session", cookieOf(b))).statusCode, 401);
+        assert.equal((await login(owner, currentPassword, {}, trustCookie(b))).statusCode, 202);
+      });
+
+      await auth.test(
+        "recovery codes are replaced with fresh MFA and redeemed once, with browser-bound confirmation",
+        async () => {
+          const issue = (password: string, otp: string) =>
+            request("security/recovery-codes", admin, "POST", { currentPassword: password, code: otp });
+          const otp = await freshCode();
+          assert.equal((await issue("wrong-password", otp)).statusCode, 403);
+          const replacement = await issue(currentPassword, otp);
+          assert.equal(replacement.statusCode, 200);
+          const codes: string[] = replacement.json().data.recoveryCodes;
+          assert.equal(new Set(codes).size, 10);
+          const rotated = cookieOf(replacement);
+          assert.equal(
+            (await request("security/recovery-codes", rotated, "POST", { currentPassword, code: otp }))
+              .statusCode,
+            403,
+          );
+          const saved = await pool.query("select code_hash from studio_recovery_codes");
+          assert.equal(saved.rowCount, 10);
+          for (const entry of saved.rows) assert.match(entry.code_hash, /^[0-9a-f]{64}$/);
+          const recover = (recoveryCode: string) => login(owner, currentPassword, { recoveryCode });
+          assert.equal((await recover(initialCodes[0])).statusCode, 401);
+          const device = await trust();
+          assert.equal((await login(owner, "wrong-password", { recoveryCode: codes[0] })).statusCode, 401);
+          const race = await Promise.all([
+            recover(codes[0].toLowerCase().replaceAll("-", "")),
+            recover(codes[0]),
+          ]);
+          assert.deepEqual(race.map((res) => res.statusCode).sort(), [202, 401]);
+          const started = race.find((res) => res.statusCode === 202)!;
+          const recovery = cookieOf(started, "sekanae_admin_recovery");
+          assert.equal(started.json().data.authenticated, false);
+          assert.equal(started.json().data.recovering, true);
+          assert.equal((await request("session", recovery)).statusCode, 401);
+          assert.equal((await request("session", rotated)).statusCode, 401);
+          assert.equal((await login(owner, currentPassword, {}, trustCookie(device))).statusCode, 202);
+          const confirm = (key: string, cookie: string) =>
+            login(
+              owner,
+              currentPassword,
+              {
+                finishRecovery: true,
+                code: new TOTP({ secret: key }).generate(),
+              },
+              cookie,
+            );
+          const setup = started.json().data.setupKey;
+          assert.equal((await confirm(setup, "")).statusCode, 401);
+          await pool.query("update studio_recovery_challenges set expires_at=now()");
+          assert.equal((await confirm(setup, recovery)).statusCode, 401);
+          const resumed = await login(owner, currentPassword, { code: await freshCode() });
+          assert.equal((await request("security", cookieOf(resumed))).json().data.recoveryCodesRemaining, 9);
+          const next = await recover(codes[1]);
+          const key = next.json().data.setupKey;
+          const proof = cookieOf(next, "sekanae_admin_recovery");
+          assert.equal((await confirm(key, recovery)).statusCode, 401);
+          const finished = await confirm(key, proof);
+          assert.equal(finished.statusCode, 200, finished.body);
+          assert.equal(finished.json().data.recoveryCodes.length, 10);
+          assert.equal((await request("team", cookieOf(finished))).statusCode, 200);
+          assert.equal((await recover(codes[2])).statusCode, 401);
+          assert.equal((await confirm(key, proof)).statusCode, 401);
+          const audit = (await get("audit")).body;
+          for (const value of [codes[0], key, proof.split("=")[1], finished.json().data.recoveryCodes[0]])
+            assert.ok(!audit.includes(value));
+          const signed = await login(owner, currentPassword, {
+            code: await freshCode(key),
+            trustDevice: true,
+          });
+          assert.equal(signed.statusCode, 200);
+          const changed = await request("security/password", cookieOf(signed), "POST", {
+            currentPassword,
+            newPassword: "new-owner-password",
+          });
+          assert.equal(changed.statusCode, 200);
+          assert.equal((await login(owner, "new-owner-password", {}, trustCookie(signed))).statusCode, 202);
+        },
+      );
     });
   } finally {
     await pool.query("delete from orders where id=any($1::text[])", [ids]);

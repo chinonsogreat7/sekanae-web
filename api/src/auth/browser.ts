@@ -14,12 +14,12 @@ export const webOrigins = [...new Set([
     : ["http://localhost:5173", "http://localhost:5174", "http://127.0.0.1:5173", "http://127.0.0.1:5174"]),
 ])];
 
-type Role = "customer" | "admin";
+type Role = "customer" | "admin" | "admin_trust" | "admin_recovery";
 function cookieName(role: Role) {
   return (production ? "__Host-" : "") + "sekanae_" + role;
 }
 
-// Both session types use 32 random bytes encoded as unpadded base64url.
+// All browser credentials use 32 random bytes encoded as unpadded base64url.
 export function sessionCookie(request: FastifyRequest, role: Role) {
   const prefix = cookieName(role) + "=";
   const value = request.headers.cookie?.split(";").map(part => part.trim())
@@ -27,8 +27,9 @@ export function sessionCookie(request: FastifyRequest, role: Role) {
   return value && /^[A-Za-z0-9_-]{43}$/.test(value) ? value : undefined;
 }
 
-export function setSessionCookie(reply: FastifyReply, role: Role, token = "") {
-  const ttl = role === "admin" ? config.ADMIN_SESSION_TTL_SECONDS : config.CUSTOMER_SESSION_TTL_SECONDS;
+export function setSessionCookie(reply: FastifyReply, role: Role, token = "", remainingSeconds?: number) {
+  const ttl = remainingSeconds ?? (role === "admin" ? config.ADMIN_SESSION_TTL_SECONDS
+    : role === "customer" ? config.CUSTOMER_SESSION_TTL_SECONDS : 0);
   const policy = production && config.CROSS_SITE_COOKIES ? "SameSite=None; Partitioned" : "SameSite=Lax";
   reply.header("Set-Cookie", `${cookieName(role)}=${token}; Path=/; HttpOnly; Max-Age=${token ? ttl : 0}; ${policy}${production ? "; Secure" : ""}`);
 }

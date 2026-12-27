@@ -1,5 +1,6 @@
 import "./studio.css";
-import { AuthenticatorFields, SecurityPanel } from "./SecurityPanel";
+import { AuthenticatorFields, SecurityPanel, TrustBrowserField } from "./SecurityPanel";
+import { RecoveryCodesDialog } from "./RecoveryCodesDialog";
 import { canView, landing, type StudioRole } from "../../packages/admin/src/permissions";
 import { ConciergePanel } from "./ConciergePanel";
 import { useDraftGuard } from "./useDraftGuard";
@@ -81,6 +82,8 @@ type AdminSessionResponse = {
     role: StudioRole;
     challenge?: boolean;
     setupKey?: string;
+    recovering?: boolean;
+    recoveryCodes?: string[];
     email: string;
     expiresAt: string;
   };
@@ -606,7 +609,16 @@ function Studio({reset}: {reset:()=>void}) {
 
   const [role,setRole] = useState<StudioRole>("owner");
   const [account,setAccount] = useState("");
-  const [challenge,setChallenge] = useState<{setupKey?:string}>();
+  const [challenge, setChallenge] = useState<{ setupKey?: string; recovering?: boolean }>();
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>();
+  const [usingRecovery, setUsingRecovery] = useState(false);
+  const [recoveryCode, setRecoveryCode] = useState("");
+  const [trustDevice, setTrustDevice] = useState(false);
+  const [securityVersion, setSecurityVersion] = useState(0);
+  const loginHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (challenge || usingRecovery) loginHeading.current?.focus();
+  }, [challenge, usingRecovery]);
   const [code,setCode] = useState("");
   const [newPassword,setNewPassword] = useState("");
   const [loginEmail, setLoginEmail] = useState("");
@@ -891,6 +903,21 @@ function Studio({reset}: {reset:()=>void}) {
     return payload as ApiDataPayload<TData>;
   }
 
+  function selectRecovery(enabled: boolean) {
+    setUsingRecovery(enabled);
+    setRecoveryCode("");
+    setTrustDevice(false);
+    setCode("");
+    setLoginMessage(null);
+  }
+
+  function clearLogin() {
+    selectRecovery(false);
+    setChallenge(undefined);
+    setLoginPassword("");
+    setNewPassword("");
+  }
+
   async function submitAdminLogin(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setIsLoggingIn(true);
@@ -907,15 +934,25 @@ function Studio({reset}: {reset:()=>void}) {
           password: loginPassword,
           code: code || undefined,
           newPassword: newPassword || undefined,
+          recoveryCode: usingRecovery ? recoveryCode.trim() : undefined,
+          finishRecovery: challenge?.recovering || undefined,
+          trustDevice: trustDevice || undefined,
         }),
       });
       const payload = await response.json() as Partial<AdminSessionResponse> & { error?: { message?: string } };
 
       if (response.status === 202 && payload.data?.challenge) {
-        setChallenge({setupKey:payload.data.setupKey});
+        selectRecovery(false);
+        setChallenge({ setupKey: payload.data.setupKey, recovering: payload.data.recovering });
         return;
       }
       if (!response.ok || !payload.data?.authenticated) {
+        if (challenge?.recovering && (response.status === 401 || response.status === 400)) {
+          throw new Error("Use a fresh code from your new authenticator. After ten minutes, start over with another recovery code.");
+        }
+        if (usingRecovery && (response.status === 401 || response.status === 400)) {
+          throw new Error("Check your email, password and unused recovery code. After repeated attempts, wait ten minutes.");
+        }
         throw new Error(payload.error?.message ?? "Invalid email or password.");
       }
 
@@ -924,7 +961,8 @@ function Studio({reset}: {reset:()=>void}) {
       setLoginMessage(null);
       const {data} = await check.json() as AdminSessionResponse;
       setAccount(data.email); setRole(data.role);
-      setLoginPassword(""); setCode(""); setNewPassword(""); setChallenge(undefined);
+      clearLogin();
+      setRecoveryCodes(payload.data.recoveryCodes);
       setIsAuthenticated(true);
     } catch (error) {
       setLoginMessage(error instanceof Error ? error.message : "Admin login failed.");
@@ -1904,7 +1942,8 @@ function Studio({reset}: {reset:()=>void}) {
         }),
       });
       setPasswordForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
-      setSecurityMessage("Admin password changed.");
+      setSecurityVersion((value) => value + 1);
+      setSecurityMessage("Password changed. Other sessions and trusted browsers were revoked.");
       await readAudit();
     } catch (error) {
       setSecurityMessage(error instanceof Error ? error.message : "Password change failed.");
@@ -3152,7 +3191,9 @@ function Studio({reset}: {reset:()=>void}) {
 
   function renderSecurity() {
     return (
-      <SecurityPanel request={readAdmin} role={role} email={account} onUpdate={() => void readAudit()}>
+      <SecurityPanel key={securityVersion} request={readAdmin} role={role} email={account}
+        onCodes={setRecoveryCodes} onUpdate={() => void readAudit()}
+        onSignedOut={() => { notifySignOut("admin"); reset(); }}>
         <article className="admin-panel">
           <div className="panel-heading">
             <h2>Change password</h2>
@@ -3592,7 +3633,10 @@ function Studio({reset}: {reset:()=>void}) {
       <div className="admin-login-page">
         <section className="admin-login-panel">
           <p className="microcopy">Admin Studio</p>
-          <h1>SEKANAE access</h1>
+          <h1 ref={loginHeading} tabIndex={-1}>
+            {challenge?.recovering ? "Replace authenticator" : usingRecovery ? "Recover access"
+              : challenge?.setupKey ? "Activate account" : challenge ? "Verify sign-in" : "SEKANAE access"}
+          </h1>
           <form onSubmit={submitAdminLogin}>
             <label>
               Email
@@ -3618,13 +3662,40 @@ function Studio({reset}: {reset:()=>void}) {
                 required
               />
             </label>
-            {challenge?.setupKey && <label>Choose a new password<input type="password" autoComplete="new-password" minLength={12} required
+            {challenge?.setupKey && !challenge.recovering && <label>Choose a new password<input type="password" autoComplete="new-password" minLength={12} required
               value={newPassword} onChange={event=>setNewPassword(event.target.value)} /></label>}
-            {challenge && <AuthenticatorFields setupKey={challenge.setupKey} code={code} onCode={setCode} />}
-            {challenge && <button type="button" onClick={()=>{setChallenge(undefined); setCode(""); setNewPassword(""); setLoginPassword("");}}>Start over</button>}
+            {challenge?.recovering && (
+              <p role="status">Your recovery code was used. Pair a new authenticator in this browser within ten minutes.
+                Confirming replaces your old authenticator and all remaining recovery codes.</p>
+            )}
+            {usingRecovery ? (
+              <>
+                <p id="recovery-help">Have your new authenticator ready. Using a code signs you out everywhere
+                  and removes all trusted browsers.</p>
+                <label>
+                  Recovery code
+                  <input type="text" autoComplete="off" autoCapitalize="characters" spellCheck={false}
+                    aria-describedby="recovery-help" maxLength={64} required value={recoveryCode}
+                    onChange={(event) => setRecoveryCode(event.target.value)} />
+                </label>
+              </>
+            ) : challenge && (
+              <>
+                <AuthenticatorFields setupKey={challenge.setupKey} code={code} onCode={setCode} />
+                <TrustBrowserField checked={trustDevice} onChange={setTrustDevice} />
+              </>
+            )}
             <button type="submit" disabled={isLoggingIn}>
-              {isLoggingIn ? "Checking access" : "Sign in"}
+              {isLoggingIn ? "Checking access" : usingRecovery ? "Start recovery" : challenge?.recovering ? "Confirm replacement" : "Sign in"}
             </button>
+            {!challenge?.setupKey && (
+              <button className="studio-login-option" type="button" disabled={isLoggingIn}
+                onClick={() => selectRecovery(!usingRecovery)}>
+                {usingRecovery ? (challenge ? "Use authenticator" : "Back to sign in") : "Use a recovery code"}
+              </button>
+            )}
+            {challenge && <button className="studio-login-option" type="button" disabled={isLoggingIn}
+              onClick={clearLogin}>Start over</button>}
           </form>
           {loginMessage && <p role="alert" className="admin-status">{loginMessage}</p>}
         </section>
@@ -3652,6 +3723,7 @@ function Studio({reset}: {reset:()=>void}) {
 
   return (
     <div className="admin-page">
+      {recoveryCodes && <RecoveryCodesDialog codes={recoveryCodes} onDismiss={() => setRecoveryCodes(undefined)} />}
       {navigation}
       <dialog ref={menu} className="studio-menu" aria-label="Studio menu">
         <button onClick={() => menu.current?.close()}>Close menu</button>

@@ -9,6 +9,23 @@ import { getAttemptKey, rememberOrder, finishAttempt, discardAttempt } from "../
 import { metadata, productSchema } from "../src/utils/metadata";
 import { CustomSelect } from "../src/components/CustomSelect";
 import { ProductImage } from "../src/components/ProductImage";
+import { TrustBrowserField } from "../src/admin/SecurityPanel";
+import { RecoveryCodesDialog } from "../src/admin/RecoveryCodesDialog";
+
+test("Studio browser trust is an explicit choice and recovery codes have a labelled save dialog", () => {
+  const trust = renderToStaticMarkup(createElement(TrustBrowserField, { checked: false, onChange() {} }));
+  assert.match(trust, /type="checkbox"/);
+  assert.doesNotMatch(trust, /checked/);
+  assert.match(trust, /30 days/);
+  assert.match(trust, /Signing out keeps this browser trusted/);
+  const codes = ["EXAMPLE-ONE", "EXAMPLE-TWO"];
+  const dialog = renderToStaticMarkup(createElement(RecoveryCodesDialog, { codes, onDismiss() {} }));
+  assert.match(dialog, /<dialog[^>]+aria-labelledby="recovery-heading"/);
+  assert.match(dialog, /id="recovery-heading"/);
+  assert.match(dialog, /Download codes/);
+  assert.equal(dialog.match(/<code>/g)?.length, codes.length);
+  assert.doesNotMatch(dialog, /href=|<input/);
+});
 
 const base = { loading: false, error: null, total: 0, matches: 0, retry() {}, clearFilters() {} };
 const feedback = (props: Partial<Omit<typeof base, "error">> & { error?: string | null }) => renderToStaticMarkup(createElement(CatalogFeedback, { ...base, ...props }));
