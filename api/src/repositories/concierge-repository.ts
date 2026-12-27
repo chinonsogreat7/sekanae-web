@@ -66,6 +66,7 @@ export async function createConciergeRequestInDatabase(input: {
 
 export async function listConciergeRequestsFromDatabase(input: {
   status?: ConciergeStatus;
+  unanswered?: boolean;
   limit?: number;
   offset?: number;
 }) {
@@ -73,6 +74,7 @@ export async function listConciergeRequestsFromDatabase(input: {
   const values: Array<string | number> = [];
   const where: string[] = [];
 
+  if (input.unanswered) where.push("status in ('open','in_progress') and reply_status <> 'replied'");
   if (input.status) {
     values.push(input.status);
     where.push(`status = $${values.length}`);
@@ -91,7 +93,7 @@ export async function listConciergeRequestsFromDatabase(input: {
       select *
       from concierge_requests
       ${whereSql}
-      order by created_at desc
+      order by created_at ${input.unanswered ? "asc" : "desc"}, id
       limit $${values.length + 1}
       offset $${values.length + 2}
     `,

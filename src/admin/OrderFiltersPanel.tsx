@@ -50,20 +50,25 @@ export function OrderFiltersPanel({ filters, request, onApply, loading }: { filt
     finally { setBusy(false); }
   }
   return <div className="admin-order-filters">
+    <div className="studio-actions">
+      <button type="button" disabled={loading || busy} onClick={() => apply({ ...emptyOrderFilters, status: "paid", paymentStatus: "paid", refund: "exclude_pending" })}>Awaiting processing</button>
+      <button type="button" disabled={loading || busy} onClick={() => apply({ ...emptyOrderFilters, status: "processing", paymentStatus: "paid", refund: "exclude_pending" })}>Ready to ship</button>
+      <button type="button" className="admin-secondary-action" disabled={loading || busy} onClick={() => apply(emptyOrderFilters)}>All orders</button>
+    </div>
+    <details><summary>Filters {Object.values(filters).filter(Boolean).length ? "· " + Object.entries(filters).filter(([,value])=>value).map(([key,value])=>(key === "paymentStatus" ? "Payment" : key === "status" ? "Order" : label(key)) + " · " + value?.replaceAll("_"," ")).join(" / ") : ""}</summary>
     <form onSubmit={(event) => { event.preventDefault(); apply(draft); }}>
       <div className="admin-order-filter-grid">
         <label>Order number or customer<input type="search" value={draft.q} maxLength={200} placeholder="Order ID, name or email" onChange={(event) => setDraft({ ...draft, q: event.target.value })} /></label>
         <label>Customer email<input type="email" value={draft.email} placeholder="Exact email address" onChange={(event) => setDraft({ ...draft, email: event.target.value })} /></label>
         <label>Order status<select value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as OrderFilters["status"] })}><option value="">All statuses</option>{orderStatuses.map((status) => <option key={status} value={status}>{label(status)}</option>)}</select></label>
         <label>Payment status<select value={draft.paymentStatus} onChange={(event) => setDraft({ ...draft, paymentStatus: event.target.value as OrderFilters["paymentStatus"] })}><option value="">All payment states</option>{paymentStatuses.map((status) => <option key={status} value={status}>{label(status)}</option>)}</select></label>
+        <label>Refund status<select value={draft.refund ?? ""} onChange={(event) => setDraft({ ...draft, refund: (event.target.value || undefined) as OrderFilters["refund"] })}><option value="">All refunds</option><option value="pending">Pending refund</option><option value="exclude_pending">Exclude pending refunds</option></select></label>
         <label>From date (UTC)<input type="date" value={draft.from} max={draft.to || undefined} onChange={(event) => setDraft({ ...draft, from: event.target.value })} /></label>
         <label>To date (UTC)<input type="date" value={draft.to} min={draft.from || undefined} onChange={(event) => setDraft({ ...draft, to: event.target.value })} /></label>
       </div>
       <div className="admin-bulk-actions"><button type="submit" disabled={loading || busy}>Apply filters</button><button type="button" disabled={loading || busy} onClick={() => apply(emptyOrderFilters)}>Clear filters</button>
-        <button type="button" disabled={loading || busy} onClick={() => apply({ ...emptyOrderFilters, status: "paid", paymentStatus: "paid" })}>Paid, awaiting processing</button>
-        <button type="button" disabled={loading || busy} onClick={() => apply({ ...emptyOrderFilters, status: "processing", paymentStatus: "paid" })}>Ready for fulfillment</button>
       </div>
-    </form>
+    </form></details>
     <details><summary>Saved order views ({views.length})</summary>
       <form className="admin-save-view" onSubmit={(event) => { event.preventDefault(); void saveView(); }}><label>View name<input value={name} maxLength={100} onChange={(event) => setName(event.target.value)} placeholder="e.g. September paid orders" /></label><button type="submit" disabled={busy}>Save current filters</button></form>
       <ul className="admin-saved-list">{views.map((view) => <li key={view.id}><button type="button" disabled={busy || loading} onClick={() => void resume(view)}>{view.name}</button><button type="button" disabled={busy} aria-label={`Remove view ${view.name}`} onClick={() => void remove(view)}>Remove</button></li>)}</ul>

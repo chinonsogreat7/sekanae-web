@@ -1,37 +1,12 @@
 import Stripe from "stripe";
+import { syncIntentRefunds } from "./stripe-refunds.js";
 import { config } from "../config.js";
 import { getOrderForCustomer, type Order } from "./order-service.js";
 import { sendOrderPaidEmails } from "./email-service.js";
 import { completeStripePaymentInDatabase, trackCheckoutSession } from "../repositories/payment-repository.js";
 
-export class PaymentServiceError extends Error {
-  constructor(
-    public readonly code:
-      | "STRIPE_UNAVAILABLE"
-      | "STRIPE_NOT_CONFIGURED"
-      | "ORDER_NOT_FOUND"
-      | "ORDER_NOT_PAYABLE"
-      | "CHECKOUT_SESSION_NOT_FOUND"
-      | "CHECKOUT_SESSION_NOT_PAID"
-      | "CHECKOUT_SESSION_EXPIRED"
-      | "WEBHOOK_SECRET_REQUIRED"
-      | "WEBHOOK_VERIFICATION_FAILED",
-    message: string,
-    public readonly statusCode: number,
-  ) {
-    super(message);
-  }
-}
-
-function getStripe() {
-  if (!config.STRIPE_SECRET_KEY) {
-    throw new PaymentServiceError("STRIPE_NOT_CONFIGURED", "STRIPE_SECRET_KEY is not configured.", 503);
-  }
-
-  return new Stripe(config.STRIPE_SECRET_KEY, {
-    apiVersion: "2026-04-22.dahlia",
-  });
-}
+import { getStripe, PaymentServiceError } from "./stripe-client.js";
+export { PaymentServiceError };
 
 function toCents(amount: number) {
   return Math.round(amount * 100);
@@ -173,6 +148,7 @@ export async function confirmCheckoutSession(sessionId: string) {
     eventType: "checkout.session.success_return",
     orderId,
     paymentReference: session.id,
+    stripeIntent: typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id,
     amountTotal: session.amount_total,
     currency: session.currency,
   });
@@ -216,6 +192,7 @@ export async function handleStripeWebhook(rawBody: Buffer, signature: string | u
         eventType: event.type,
         orderId,
         paymentReference: session.id,
+        stripeIntent: typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id,
         amountTotal: session.amount_total,
         currency: session.currency,
       });
@@ -224,6 +201,11 @@ export async function handleStripeWebhook(rawBody: Buffer, signature: string | u
         await sendOrderPaidEmails(result.order);
       }
     }
+  }
+
+  if (event.type === "refund.created" || event.type === "refund.updated" || event.type === "refund.failed" || event.type === "charge.refunded") {
+    const intent = event.data.object.payment_intent;
+    if (intent) await syncIntentRefunds(typeof intent === "string" ? intent : intent.id);
   }
 
   if (event.type === "checkout.session.expired") {

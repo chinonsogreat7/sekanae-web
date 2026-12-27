@@ -8,7 +8,6 @@ import type {
   OrderListFilters,
   OrderStatus,
   PaymentStatus,
-  UpdateOrderInput,
 } from "../services/order-service.js";
 import type { CurrencyCode } from "../services/pricing-service.js";
 
@@ -100,7 +99,7 @@ function mapOrderItem(row: OrderItemRow): OrderItem {
   };
 }
 
-async function getOrderItems(orderIds: string[]) {
+export async function getOrderItems(orderIds: string[]) {
   if (orderIds.length === 0) return new Map<string, OrderItemRow[]>();
 
   const pool = getPool();
@@ -291,6 +290,8 @@ export async function listOrdersFromDatabase(filters: OrderListFilters): Promise
     values.push(`%${filters.q.trim().replace(/[\\%_]/g, "\\$&")}%`);
     where.push(`(id ilike $${values.length} or customer_name ilike $${values.length} or customer_email ilike $${values.length})`);
   }
+  if (filters.refund === "pending") where.push("refund_state = 'pending'");
+  if (filters.refund === "exclude_pending") where.push("refund_state is distinct from 'pending'");
   if (filters.paymentStatus) {
     values.push(filters.paymentStatus);
     where.push(`payment_status = $${values.length}`);
@@ -332,35 +333,4 @@ export async function listOrdersFromDatabase(filters: OrderListFilters): Promise
     items: orderResult.rows.map((order) => mapOrderFromRows(order, itemsByOrderId.get(order.id) ?? [])),
     total: Number(countResult.rows[0]?.total ?? 0),
   };
-}
-
-export async function updateOrderInDatabase(orderId: string, input: UpdateOrderInput): Promise<Order | undefined> {
-  const pool = getPool();
-  const result = await pool.query<OrderRow>(
-    `
-      update orders
-      set
-        status = coalesce($2, status),
-        payment_status = coalesce($3, payment_status),
-        payment_provider = coalesce($4, payment_provider),
-        payment_reference = coalesce($5, payment_reference),
-        notes = coalesce($6, notes),
-        updated_at = now()
-      where id = $1
-      returning *
-    `,
-    [
-      orderId,
-      input.status,
-      input.paymentStatus,
-      input.paymentProvider,
-      input.paymentReference,
-      input.notes,
-    ],
-  );
-
-  if (!result.rows[0]) return undefined;
-
-  const items = await getOrderItems([orderId]);
-  return mapOrderFromRows(result.rows[0], items.get(orderId) ?? []);
 }

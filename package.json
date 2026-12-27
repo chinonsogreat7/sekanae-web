@@ -30,6 +30,7 @@
     "@vitejs/plugin-react": "4.3.4",
     "fastify": "^5.8.5",
     "lucide-react": "0.468.0",
+    "otpauth": "9.6.0",
     "pg": "^8.20.0",
     "react": "19.1.0",
     "react-dom": "19.1.0",

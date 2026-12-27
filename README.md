@@ -17,3 +17,7 @@ An explicit `VITE_API_URL` takes precedence (for example, the deployed API in pr
 ## Storefront release
 
 The storefront and API change together. Apply [the release checklist](docs/storefront-release.md) before promoting the checkout and session updates. The deployment runs migrations without automatically importing example merchandise.
+
+## Studio release
+
+Use the [Studio rollout guide](docs/studio-release.md) for migrations, authenticator enrollment, staff roles, Stripe event subscriptions and acceptance checks.

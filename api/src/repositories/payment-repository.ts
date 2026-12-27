@@ -12,6 +12,7 @@ export type CompleteStripePaymentInput = {
   eventType: string;
   orderId: string;
   paymentReference: string;
+  stripeIntent?: string;
   amountTotal: number | null;
   currency: string | null;
 };
@@ -146,11 +147,12 @@ export async function completeStripePaymentInDatabase(input: CompleteStripePayme
           payment_status = 'paid',
           payment_provider = 'stripe',
           payment_reference = $2,
+          stripe_intent = $3,
           updated_at = now()
         where id = $1
         returning *
       `,
-      [input.orderId, input.paymentReference],
+      [input.orderId, input.paymentReference, input.stripeIntent],
     );
 
     await client.query("commit");
