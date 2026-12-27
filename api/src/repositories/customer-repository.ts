@@ -4,6 +4,7 @@ import type { Order } from "../services/order-service.js";
 import type { CurrencyCode } from "../services/pricing-service.js";
 
 export type CustomerProfile = {
+  id: string;
   email: string;
   name?: string;
   phone?: string;
@@ -14,14 +15,14 @@ export type CustomerProfile = {
   newsletterStatus?: "subscribed" | "unsubscribed";
   newsletterSource?: string;
   orderCount: number;
-  totalSpend: number;
-  currency?: CurrencyCode;
+  spend: Partial<Record<CurrencyCode, number>>;
   lastOrderAt?: string;
   firstSeenAt?: string;
   orders?: Order[];
 };
 
 type CustomerRow = {
+  id: string;
   email: string;
   name: string | null;
   phone: string | null;
@@ -32,26 +33,23 @@ type CustomerRow = {
   newsletter_status: "subscribed" | "unsubscribed" | null;
   newsletter_source: string | null;
   order_count: string;
-  total_spend_cents: string;
-  currency: CurrencyCode | null;
+  spend: CustomerProfile["spend"];
   last_order_at: Date | null;
   first_seen_at: Date | null;
 };
 
 export type CustomerListFilters = {
+  id?: string;
   q?: string;
   limit?: number;
   offset?: number;
 };
 
-function fromCents(amount: number) {
-  return amount / 100;
-}
-
 function mapCustomer(row: CustomerRow): CustomerProfile {
   const orderCount = Number(row.order_count ?? 0);
 
   return {
+    id: row.id,
     email: row.email,
     name: row.name ?? undefined,
     phone: row.phone ?? undefined,
@@ -62,17 +60,17 @@ function mapCustomer(row: CustomerRow): CustomerProfile {
     newsletterStatus: row.newsletter_status ?? undefined,
     newsletterSource: row.newsletter_source ?? undefined,
     orderCount,
-    totalSpend: fromCents(Number(row.total_spend_cents ?? 0)),
-    currency: row.currency ?? undefined,
+    spend: row.spend,
     lastOrderAt: row.last_order_at?.toISOString(),
     firstSeenAt: row.first_seen_at?.toISOString(),
   };
 }
 
-function buildCustomerWhere(q: string | undefined) {
+function buildCustomerWhere(q?: string, id?: string) {
   const values: string[] = [];
   const where: string[] = [];
 
+  if (id) { values.push(id); where.push("id = $1"); }
   if (q?.trim()) {
     values.push(`%${q.trim()}%`);
     where.push(`(email ilike $${values.length} or name ilike $${values.length} or phone ilike $${values.length})`);
@@ -86,7 +84,7 @@ function buildCustomerWhere(q: string | undefined) {
 
 export async function listCustomersFromDatabase(filters: CustomerListFilters): Promise<{ items: CustomerProfile[]; total: number }> {
   const pool = getPool();
-  const { values, whereSql } = buildCustomerWhere(filters.q);
+  const { values, whereSql } = buildCustomerWhere(filters.q, filters.id);
   const limit = filters.limit ?? 50;
   const offset = filters.offset ?? 0;
 
@@ -97,8 +95,6 @@ export async function listCustomersFromDatabase(filters: CustomerListFilters): P
         (array_agg(customer_name order by created_at desc))[1] as name,
         (array_agg(customer_phone order by created_at desc))[1] as phone,
         count(*)::text as order_count,
-        coalesce(sum(total_cents) filter (where payment_status = 'paid'), 0)::text as total_spend_cents,
-        (array_agg(currency order by created_at desc))[1] as currency,
         max(created_at) as last_order_at,
         min(created_at) as first_seen_at
       from orders
@@ -129,8 +125,6 @@ export async function listCustomersFromDatabase(filters: CustomerListFilters): P
         status as newsletter_status,
         source as newsletter_source,
         '0'::text as order_count,
-        '0'::text as total_spend_cents,
-        null::text as currency,
         null::timestamptz as last_order_at,
         created_at as first_seen_at
       from newsletter_subscribers
@@ -144,7 +138,7 @@ export async function listCustomersFromDatabase(filters: CustomerListFilters): P
     ),
     merged_customers as (
       select
-        e.email,
+        ref.id, e.email,
         coalesce(nullif(a.name, ''), o.name, n.name) as name,
         o.phone,
         (a.email is not null) as has_account,
@@ -154,11 +148,12 @@ export async function listCustomersFromDatabase(filters: CustomerListFilters): P
         n.newsletter_status,
         n.newsletter_source,
         coalesce(o.order_count, n.order_count, '0') as order_count,
-        coalesce(o.total_spend_cents, n.total_spend_cents, '0') as total_spend_cents,
-        o.currency,
+        coalesce(t.spend, '{}') as spend,
         o.last_order_at,
         coalesce(o.first_seen_at, a.account_created_at, n.first_seen_at) as first_seen_at
-      from customer_emails e
+      from customer_emails e join studio_customer_ids ref on ref.email=e.email
+      left join (select email, jsonb_object_agg(currency, net_cents / 100.0) as spend
+        from studio_paid_totals group by email) t on t.email=e.email
       left join order_customers o on o.email = e.email
       left join account_customers a on a.email = e.email
       left join active_sessions s on s.email = e.email
@@ -190,15 +185,14 @@ export async function listCustomersFromDatabase(filters: CustomerListFilters): P
   };
 }
 
-export async function getCustomerByEmailFromDatabase(email: string): Promise<CustomerProfile | undefined> {
-  const { items } = await listCustomersFromDatabase({ q: email, limit: 100, offset: 0 });
-  const customer = items.find((item) => item.email.toLowerCase() === email.toLowerCase());
+export async function getCustomerByIdFromDatabase(id: string): Promise<CustomerProfile | undefined> {
+  const { items: [customer] } = await listCustomersFromDatabase({ id, limit: 1 });
 
   if (!customer) {
     return undefined;
   }
 
-  const { items: orders } = await listOrdersFromDatabase({ email, limit: 100, offset: 0 });
+  const { items: orders } = await listOrdersFromDatabase({ email: customer.email, limit: 100, offset: 0 });
   return {
     ...customer,
     orders,

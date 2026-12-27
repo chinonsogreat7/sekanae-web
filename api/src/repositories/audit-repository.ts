@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import { getPool } from "../db/pool.js";
 
@@ -43,8 +44,7 @@ export async function recordAuditLog(input: {
   entityId: string;
   summary: string;
   metadata?: Record<string, unknown>;
-}) {
-  const pool = getPool();
+}, pool: PoolClient | ReturnType<typeof getPool> = getPool()) {
   const result = await pool.query<AuditLogRow>(
     `
       insert into audit_logs (id, actor_email, action, entity_type, entity_id, summary, metadata)

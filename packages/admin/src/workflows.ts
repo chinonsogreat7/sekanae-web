@@ -8,6 +8,7 @@ export const orderFiltersSchema = z.object({
   q: z.string().trim().max(200).default(""),
   email: z.union([z.literal(""), z.string().trim().email()]).default(""),
   status: z.enum(["", ...orderStatuses]).default(""),
+  refund: z.enum(["pending", "exclude_pending"]).optional(),
   paymentStatus: z.enum(["", ...paymentStatuses]).default(""),
   from: date.default(""), to: date.default(""),
 }).refine((value) => !value.from || !value.to || value.from <= value.to, { message: "From date must be on or before To date.", path: ["to"] });

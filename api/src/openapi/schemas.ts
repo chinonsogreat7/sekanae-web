@@ -233,7 +233,6 @@ const orderSchema = {
     paymentReference: { type: "string" },
     shippingAddress: addressSchema,
     billingAddress: addressSchema,
-    notes: { type: "string" },
     items: { type: "array", items: orderItemSchema },
     createdAt: { type: "string", format: "date-time" },
     updatedAt: { type: "string", format: "date-time" },
@@ -466,16 +465,21 @@ export const openApiSchemas = {
   adminProductBody: adminProductBodySchema,
   adminCollectionBody: adminCollectionBodySchema,
   adminCategoryBody: adminCategoryBodySchema,
+  studioOrderResponse: {
+    type: "object", properties: { data: {
+      ...orderSchema, properties: { ...orderSchema.properties,
+        notes: { type: "string" }, revision: { type: "integer" }, adminNotes: { type: "string" },
+        refunded: { type: "number" }, refundState: { type: "string" }, stripeIntent: { type: "string" },
+      },
+    } },
+  },
   adminOrderUpdateBody: {
-    type: "object",
+    type: "object", required: ["revision"],
     properties: {
-      status: { type: "string", enum: orderStatusValues },
-      paymentStatus: { type: "string", enum: paymentStatusValues },
-      paymentProvider: { type: "string", minLength: 1 },
-      paymentReference: { type: "string", minLength: 1 },
-      notes: { type: "string", maxLength: 1000 },
+      revision: { type: "integer", minimum: 1 },
+      status: { type: "string", enum: ["processing", "fulfilled"] },
+      adminNotes: { type: "string", maxLength: 1000 },
     },
-    additionalProperties: false,
   },
   adminInventoryBody: {
     type: "object",
