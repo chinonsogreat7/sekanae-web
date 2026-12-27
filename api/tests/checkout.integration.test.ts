@@ -12,6 +12,7 @@ test("checkout retries keep one order, payment session and stock movement", { sk
   delete process.env.STRIPE_SECRET_KEY;
   const { registerOrderRoutes } = await import("../src/routes/orders.js");
   const { registerPaymentRoutes } = await import("../src/routes/payments.js");
+  const { registerStripeWebhookRoutes } = await import("../src/routes/stripe-webhook.js");
   const { registerErrorHandler } = await import("../src/http.js");
   const { config } = await import("../src/config.js");
   const { getPool, closePool } = await import("../src/db/pool.js");
@@ -19,6 +20,7 @@ test("checkout retries keep one order, payment session and stock movement", { sk
   registerErrorHandler(app);
   await app.register(registerOrderRoutes);
   await app.register(registerPaymentRoutes);
+  await app.register(registerStripeWebhookRoutes);
   const key = randomUUID();
   const email = key + "@example.com";
   const payload = {
@@ -48,8 +50,9 @@ test("checkout retries keep one order, payment session and stock movement", { sk
     assert.equal((await post("/orders", payload)).json().data.id, order.id);
 
     config.STRIPE_SECRET_KEY = "sk_test_mock_only";
-    const sessions = Object.getPrototypeOf(new Stripe(config.STRIPE_SECRET_KEY).checkout.sessions);
-    const session = { amount_total: 64000, currency: "eur", id: "test_" + key, metadata: { orderId: order.id }, status: "open", payment_status: "unpaid", url: "https://example.com/test" };
+    const stripe = new Stripe(config.STRIPE_SECRET_KEY);
+    const sessions = Object.getPrototypeOf(stripe.checkout.sessions);
+    const session = { payment_intent: "pi_" + key, amount_total: 64000, currency: "eur", id: "test_" + key, metadata: { orderId: order.id }, status: "open", payment_status: "unpaid", url: "https://example.com/test" };
     const create = t.mock.method(sessions, "create", async (_: unknown, opts: Stripe.RequestOptions) => {
       assert.ok(opts.idempotencyKey?.includes(order.id));
       return session;
@@ -80,6 +83,48 @@ test("checkout retries keep one order, payment session and stock movement", { sk
     assert.equal((await pool.query("select * from inventory_movements where order_id=$1", [order.id])).rowCount, 1);
     assert.equal((await post(url, { email })).statusCode, 409);
     assert.equal((await getCustomerCartFromDatabase(email))?.items[0].color, "Espresso");
+
+    await t.test("signed Stripe events reconcile refunds once without a second stock movement", async (t) => {
+      const secret = "whsec_" + randomUUID();
+      config.STRIPE_WEBHOOK_SECRET = secret;
+      const deliver = (type: string, object: object, signingKey = secret) => {
+        const payload = JSON.stringify({ id: "evt_" + type, object: "event", type, data: { object } });
+        const signature = stripe.webhooks.generateTestHeaderString({ payload, secret: signingKey });
+        return app.inject({
+          method: "POST",
+          url: "/stripe/webhook",
+          headers: { "content-type": "application/json", "stripe-signature": signature },
+          payload,
+        });
+      };
+      const { getStudioOrder } = await import("../src/repositories/studio-order-repository.js");
+      const read = () => getStudioOrder(order.id);
+      const intent = session.payment_intent;
+      assert.equal((await read())?.stripeIntent, intent);
+      assert.equal((await deliver("checkout.session.completed", session)).statusCode, 200);
+
+      const refund = { payment_intent: intent, amount: 16000, currency: "eur", status: "succeeded" };
+      const refunds = [refund];
+      const list = t.mock.method(Object.getPrototypeOf(stripe.refunds), "list", (params: Stripe.RefundListParams) => {
+        assert.equal(params.payment_intent, intent);
+        return refunds;
+      });
+      assert.equal((await deliver("refund.updated", refund, "wrong-secret")).statusCode, 400);
+      assert.equal(list.mock.callCount(), 0);
+      assert.equal((await deliver("refund.updated", refund)).statusCode, 200);
+      const partial = await read();
+      assert.equal(partial?.refunded, 160);
+      assert.equal(partial?.paymentStatus, "paid");
+      assert.equal((await deliver("refund.updated", refund)).statusCode, 200);
+      assert.equal((await read())?.revision, partial?.revision);
+
+      refunds.push({ ...refund, amount: session.amount_total - refund.amount });
+      assert.equal((await deliver("charge.refunded", { payment_intent: intent })).statusCode, 200);
+      assert.equal((await read())?.paymentStatus, "refunded");
+      assert.equal((await deliver("checkout.session.completed", session)).statusCode, 200);
+      assert.equal((await read())?.paymentStatus, "refunded");
+      assert.equal((await pool.query("select 1 from inventory_movements where order_id=$1", [order.id])).rowCount, 1);
+    });
   } finally {
     await app.close();
     await closePool();

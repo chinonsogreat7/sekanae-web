@@ -26,6 +26,6 @@ export function getStripe() {
   }
 
   return new Stripe(config.STRIPE_SECRET_KEY, {
-    apiVersion: "2026-04-22.dahlia",
+    apiVersion: "2026-12-16.endive",
   });
 }
