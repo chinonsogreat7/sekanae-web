@@ -4,15 +4,15 @@
 
 1. Back up PostgreSQL and verify the [storefront prerequisites](storefront-release.md). Use a staging database first. Keep the configured owner email stable. Use the existing `ADMIN_LOGIN_EMAIL` and password hash or the current database password override.
 2. Generate a different `ADMIN_MFA_KEY` for each environment with `openssl rand -hex 32` in a secure terminal. Store the 64 hex characters in the API service's secret manager. All instances of that environment must use the same value across deploys. Back it up separately from the database. Never put it in client variables, logs or version control. Losing or replacing it without migrating the encrypted authenticator secrets prevents enrolled accounts from signing in.
-3. Run `npm run db:migrate`. The Render API start command also runs migrations. Migration 020 adds order revisions, private notes, refund fields and paid totals. Migration 021 adds sessions, accounts and stable customer references, including a backfill for guests and subscribers. Migration 022 clears a planned holding page when a product goes live. Skip example seeding for an existing store.
+3. Run `npm run db:migrate`. The Render API start command also runs migrations. Migration 020 adds order revisions, private notes, refund fields and paid totals. Migration 021 adds sessions, accounts and stable customer references, including a backfill for guests and subscribers. Migration 022 clears a planned holding page when a product goes live. Migration 023 adds recovery code hashes, pending authenticator replacements and trusted browser records. It uses the existing MFA key and preserves enrollments. Skip example seeding for an existing store.
 4. Deploy the migrated API, verify `/health`, then publish the matching web build and reload Studio. Verify both services use the intended revision. Dashboard data, customer IDs, the login challenge and order updates changed together. If the previous release predates MFA or role checks, keep Studio restricted during recovery. Preserve the database and encryption key and restore a compatible API and web pair before reopening access.
 5. Follow the Stripe and access checks below before inviting staff. Verify the owner can sign back in with a fresh authenticator code. Check sign-in, reload, sign-out and session revocation on the deployed origins, including Safari.
 
 ## Set up access
 
-An existing owner can still sign in before enrollment. Adding the server key makes setup available. Open **Account & access** and select **Set up authenticator**. Enter the current password, add a time-based account to the authenticator using the private setup key, and confirm a six-digit code in the same session within ten minutes. Enrollment signs out previous sessions. Store a protected backup of the authenticator credential before completing setup. There is no self-service owner reset. Arrange recovery with the service operator if both the device and its backup are lost.
+An existing owner can still sign in before enrollment. Adding the server key makes setup available. Open **Account & access** and select **Set up authenticator**. Enter the current password, add a time-based account to the authenticator using the private setup key, and confirm a six-digit code in the same session within ten minutes. Enrollment signs out previous sessions.
 
-Team administration requires an MFA-verified owner session. Create an activation for the individual staff email and role. Share the temporary password through a secure channel after confirming the recipient. Studio shows it once and sends no email. Within 24 hours the recipient signs in, connects their authenticator, chooses a different password of at least 12 characters and enters a fresh code. For an expired activation or lost staff authenticator, verify the person's identity, disable the account and use **Prepare reactivation**. For recovery guidance see the [OWASP MFA guidance](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html).
+Team administration requires an MFA-verified owner session. Create an activation for the individual staff email and role. Share the temporary password through a secure channel after confirming the recipient. Studio shows it once and sends no email. Within 24 hours the recipient signs in, connects their authenticator, chooses a different password of at least 12 characters and enters a fresh code.
 
 | Role | Access |
 | --- | --- |
@@ -21,9 +21,27 @@ Team administration requires an MFA-verified owner session. Create an activation
 | Fulfillment | Orders, saved order views, private order notes and permitted fulfillment changes. |
 | Support | Customers, Concierge, order lookup, saved order views and private order notes. |
 
-Everyone can change their own password and revoke other sessions under **Account & access**. Changing a password replaces the current session and invalidates the previous ones. Changing a role, disabling an account or selecting **Sign out all** revokes that staff member's sessions. A used authenticator code cannot be reused. Repeated failed checks may require a ten-minute wait.
+Everyone can change their own password and revoke other sessions under **Account & access**. Changing a password replaces the current session and invalidates the previous ones. Changing a role, disabling an account or selecting **Sign out all** revokes that staff member's sessions. These actions also remove browser trust and cancel any pending recovery for that account. Disabling staff invalidates their recovery codes. A used authenticator code cannot be reused. Repeated failed checks may require a ten-minute wait.
 
 The optional server integration key remains privileged for store operations. Keep it out of browser builds and staff sign-ins. It cannot manage team accounts or personal security. Audit entries distinguish the integration, staff emails and system activity.
+
+## Keep recovery codes safe
+
+Owners and staff see ten single-use codes once after enrollment. Save them in a password manager or print and store them securely. **Download codes** saves a plain text file. Remove any extra copies from Downloads. Studio stores only the hashes and displays the unused count.
+
+Already enrolled users should open **Account & access → Generate recovery codes** after rollout. Generating or replacing a set requires the current password and a fresh authenticator code. It invalidates the old set immediately.
+
+If you lose your authenticator, have a replacement app ready and choose **Use a recovery code** on the sign-in screen. Enter your email, password and one unused code. This consumes the code, ends all sessions and removes all trusted browsers. Pair the new authenticator and confirm its six-digit code in the same browser within ten minutes. Access resumes only after confirmation. Save the new codes and discard all old ones. If interrupted, the previous authenticator and remaining unused codes still work.
+
+If the owner loses both the authenticator and all recovery codes, contact the service operator for identity verification. For expired activations or staff without a usable recovery method, verify their identity, disable the account and use **Prepare reactivation**. See the [OWASP MFA guidance](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet.html).
+
+## Manage trusted browsers
+
+Select **Trust this browser for 30 days** only on a private device when entering an authenticator code. Signing out keeps the browser trusted. Signing back in requires a password. The browser credential rotates at each use and expires 30 days after it was issued. Clearing cookies, changing profiles or switching storefront domains may require a fresh authenticator code.
+
+In **Account & access**, select **Verify authenticator** to unlock password changes and owner team management after a trusted sign-in. Use **Revoke trust** or **Revoke all** to end linked sessions and require the authenticator next time. Signing out an individual session alone keeps the browser trusted.
+
+Before rollout, use a disposable staging account to test enrollment, sign-out and trusted sign-in, verification for team access, and revocation from another browser. Test recovery and confirm that a used code and the previous authenticator fail after replacement. Check that staff keep their original role. Never include setup keys, codes or cookies in screenshots or logs.
 
 ## Verify Stripe in test mode
 

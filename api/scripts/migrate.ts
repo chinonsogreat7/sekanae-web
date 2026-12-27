@@ -25,6 +25,7 @@ const migrationFiles = [
   "020_studio_orders.sql",
   "021_studio_accounts.sql",
   "022_studio_storefront.sql",
+  "023_studio_mfa_recovery.sql",
 ];
 
 async function migrate() {

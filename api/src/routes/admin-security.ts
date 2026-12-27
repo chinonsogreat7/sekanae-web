@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { staffRoles } from "../../../packages/admin/src/permissions.js";
-import { setSessionCookie } from "../auth/browser.js";
+import { sessionCookie, setSessionCookie } from "../auth/browser.js";
 import {
   issueAdminSession,
   createAdminPasswordHash,
@@ -11,6 +11,7 @@ import {
   requireAdmin,
 } from "../auth/admin.js";
 import { authenticatorStep, newAuthenticator } from "../auth/studio-mfa.js";
+import { replaceRecoveryCodes, revokeStudioAccess, trustBrowser } from "../auth/studio-access.js";
 import { checkPassword, studioTransaction } from "../auth/studio-login.js";
 import { config } from "../config.js";
 import { getPool } from "../db/pool.js";
@@ -38,8 +39,109 @@ export async function registerAdminSecurityRoutes(app: FastifyInstance) {
         from admin_sessions where lower(email)=$1 and expires_at>now() order by created_at desc`,
       [actor.email, actor.sessionId],
     );
-    return ok({ sessions: rows, mfaAvailable: !!config.ADMIN_MFA_KEY, mfaVerified: actor.mfaVerified });
+    const devices = await getPool().query(
+      `select d.id,d.browser,d.created_at as "createdAt",d.last_used_at as "lastUsedAt",
+       d.expires_at as "expiresAt", d.id is not distinct from $2::uuid as current
+       from studio_trusted_devices d join studio_accounts a on d.account_id=a.id
+       where a.email=$1 and d.expires_at>now() order by last_used_at desc`,
+      [actor.email, actor.deviceId],
+    );
+    const codes = await getPool().query(
+      `select count(*)::int as remaining from studio_recovery_codes c
+       join studio_accounts a on c.account_id=a.id where a.email=$1`,
+      [actor.email],
+    );
+    return ok({
+      sessions: rows,
+      devices: devices.rows,
+      recoveryCodesRemaining: codes.rows[0].remaining,
+      mfaAvailable: !!config.ADMIN_MFA_KEY,
+      mfaVerified: actor.mfaVerified,
+      trustedSignIn: !actor.mfaVerified && !!actor.deviceId,
+    });
   });
+
+  app.delete("/admin/security/devices/:id", { schema }, async (request, reply) => {
+    const actor = identity(request);
+    const { id } = z.object({ id: z.union([z.literal("all"), z.string().uuid()]) }).parse(request.params);
+    const result = await studioTransaction(async (client) => {
+      // Deleting trust also signs out every session tied to that browser.
+      const { rows } = await client.query(
+        `delete from studio_trusted_devices where account_id=(select id from studio_accounts where email=$1)
+         and ($2::uuid is null or id=$2) returning id`,
+        [actor.email, id === "all" ? null : id],
+      );
+      if (!rows.length) return;
+      await recordAuditLog(
+        {
+          actorEmail: actor.email,
+          action: "revoke",
+          entityType: "admin_security",
+          entityId: id,
+          summary: id === "all" ? "Revoked all trusted browsers" : "Revoked a trusted browser",
+        },
+        client,
+      );
+      return { signedOut: rows.some((row) => row.id === actor.deviceId) };
+    });
+    if (!result) return reply.code(404).send({ error: { message: "Trusted browser no longer available." } });
+    if (result.signedOut) {
+      setSessionCookie(reply, "admin");
+      setSessionCookie(reply, "admin_trust");
+    }
+    return ok(result);
+  });
+
+  for (const action of ["verify", "recovery-codes"] as const) {
+    app.post("/admin/security/" + action, { schema }, async (request, reply) => {
+      const actor = identity(request);
+      const { currentPassword, code } = z
+        .object({
+          currentPassword: password,
+          code: z.string().regex(/^\d{6}$/),
+        })
+        .parse(request.body);
+      const result = await studioTransaction(async (client) => {
+        const account = await checkPassword(client, actor.email, currentPassword);
+        if (!config.ADMIN_MFA_KEY || !account?.mfa_secret || account.activation_expires) return;
+        const step = authenticatorStep(actor.email, account.mfa_secret, code);
+        if (step === null || step <= Number(account.last_step)) return;
+        const previous = await client.query(
+          "delete from admin_sessions where id=$1 and lower(email)=$2 and expires_at>now() returning trusted_device_id",
+          [actor.sessionId, actor.email],
+        );
+        if (!previous.rowCount) return;
+        await client.query("update studio_accounts set attempts=0,last_step=$2 where id=$1", [
+          account.id,
+          step,
+        ]);
+        const recoveryCodes =
+          action === "recovery-codes" ? await replaceRecoveryCodes(client, account.id) : undefined;
+        const session = await issueAdminSession(
+          actor.email,
+          true,
+          client,
+          previous.rows[0].trusted_device_id,
+        );
+        await recordAuditLog(
+          {
+            actorEmail: actor.email,
+            action: "update",
+            entityType: "admin_security",
+            entityId: account.id,
+            summary: recoveryCodes
+              ? "Generated a new set of recovery codes"
+              : "Verified authenticator for this session",
+          },
+          client,
+        );
+        return { session, recoveryCodes };
+      });
+      if (!result) return reply.code(403).send(denied);
+      setSessionCookie(reply, "admin", result.session.token);
+      return ok({ verified: true, recoveryCodes: result.recoveryCodes });
+    });
+  }
 
   app.delete("/admin/security/sessions/:id", { schema }, async (request, reply) => {
     const actor = identity(request);
@@ -78,14 +180,14 @@ export async function registerAdminSecurityRoutes(app: FastifyInstance) {
       else
         await client.query("update studio_accounts set password_hash=$2 where email=$1", [actor.email, hash]);
       await client.query("update studio_accounts set attempts=0 where email=$1", [actor.email]);
-      await client.query("delete from admin_sessions where lower(email)=$1", [actor.email]);
+      await revokeStudioAccess(client, account);
       await recordAuditLog(
         {
           actorEmail: actor.email,
           action: "update",
           entityType: "admin_security",
           entityId: account.id,
-          summary: "Changed password and revoked old sessions",
+          summary: "Changed password and revoked old sessions and trusted browsers",
         },
         client,
       );
@@ -93,17 +195,19 @@ export async function registerAdminSecurityRoutes(app: FastifyInstance) {
     });
     if (!session) return reply.code(403).send(denied);
     setSessionCookie(reply, "admin", session.token);
+    setSessionCookie(reply, "admin_trust");
     return ok({ changed: true });
   });
 
   app.post("/admin/security/authenticator", { schema }, async (request, reply) => {
     const actor = identity(request);
-    if (actor.role !== "owner" || actor.mfaVerified || !config.ADMIN_MFA_KEY) {
+    if (actor.role !== "owner" || actor.mfaVerified || actor.deviceId || !config.ADMIN_MFA_KEY) {
       return reply.code(403).send({ error: { message: "Authenticator setup is unavailable." } });
     }
-    const { currentPassword, code } = z
+    const { currentPassword, code, trustDevice } = z
       .object({
         currentPassword: password,
+        trustDevice: z.boolean().optional(),
         code: z
           .string()
           .regex(/^\d{6}$/)
@@ -135,22 +239,38 @@ export async function registerAdminSecurityRoutes(app: FastifyInstance) {
         pending_until=null,last_step=$2,attempts=0 where email=$1`,
         [actor.email, step],
       );
-      await client.query("delete from admin_sessions where lower(email)=$1", [actor.email]);
+      await revokeStudioAccess(client, account);
+      const recoveryCodes = await replaceRecoveryCodes(client, account.id);
+      const device = trustDevice
+        ? await trustBrowser(
+            client,
+            account.id,
+            request.headers["user-agent"] ?? "",
+            sessionCookie(request, "admin_trust"),
+          )
+        : undefined;
       await recordAuditLog(
         {
           actorEmail: actor.email,
           action: "update",
           entityType: "admin_security",
           entityId: account.id,
-          summary: "Enabled authenticator and revoked previous sessions",
+          summary: device
+            ? "Enabled authenticator and trusted this browser"
+            : "Enabled authenticator and revoked previous sessions",
         },
         client,
       );
-      return { session: await issueAdminSession(actor.email, true, client) };
+      return {
+        session: await issueAdminSession(actor.email, true, client, device?.id),
+        recoveryCodes,
+        device,
+      };
     });
     if (!result) return reply.code(403).send(denied);
     if (result.session) setSessionCookie(reply, "admin", result.session.token);
-    return ok({ setupKey: result.setupKey, enabled: !!result.session });
+    if (result.device) setSessionCookie(reply, "admin_trust", result.device.token, result.device.remaining);
+    return ok({ setupKey: result.setupKey, enabled: !!result.session, recoveryCodes: result.recoveryCodes });
   });
 
   // Only a verified owner browser session can reach the team routes.
@@ -186,7 +306,8 @@ export async function registerAdminSecurityRoutes(app: FastifyInstance) {
         [email, role, createAdminPasswordHash(temporaryPassword), newAuthenticator(email).sealed],
       );
       if (!row) return;
-      await client.query("delete from admin_sessions where lower(email)=$1", [email]);
+      await revokeStudioAccess(client, { id: row.id, email });
+      await client.query("delete from studio_recovery_codes where account_id=$1", [row.id]);
       await recordAuditLog(
         {
           actorEmail: actor.email,
@@ -226,7 +347,9 @@ export async function registerAdminSecurityRoutes(app: FastifyInstance) {
         [id, change.action === "role" ? change.role : null, change.action !== "disable"],
       );
       if (!row) return false;
-      await client.query("delete from admin_sessions where lower(email)=$1", [row.email]);
+      await revokeStudioAccess(client, { id, email: row.email });
+      if (change.action === "disable")
+        await client.query("delete from studio_recovery_codes where account_id=$1", [id]);
       await recordAuditLog(
         {
           actorEmail: actor.email,

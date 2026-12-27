@@ -8,7 +8,13 @@ import { getAdminPasswordOverrideHash } from "../repositories/security-repositor
 import type { PoolClient } from "pg";
 import { canRequest, type StudioRole } from "../../../packages/admin/src/permissions.js";
 
-export type Identity = { email: string; role: StudioRole; sessionId?: string; mfaVerified: boolean };
+export type Identity = {
+  email: string;
+  role: StudioRole;
+  sessionId?: string;
+  mfaVerified: boolean;
+  deviceId?: string;
+};
 const identities = new WeakMap<FastifyRequest, Identity>();
 
 export function identity(request: FastifyRequest) {
@@ -41,15 +47,22 @@ function digest(token: string) {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
 
-export async function issueAdminSession(email: string, mfaVerified: boolean, client: PoolClient) {
+export async function issueAdminSession(
+  email: string,
+  mfaVerified: boolean,
+  client: PoolClient,
+  deviceId?: string,
+  remaining = config.ADMIN_SESSION_TTL_SECONDS,
+) {
   const token = crypto.randomBytes(32).toString("base64url");
-  const expiresAt = new Date(Date.now() + config.ADMIN_SESSION_TTL_SECONDS * 1000);
+  const maxAge = Math.min(config.ADMIN_SESSION_TTL_SECONDS, remaining);
+  const expiresAt = new Date(Date.now() + maxAge * 1000);
   await client.query("delete from admin_sessions where expires_at <= now()");
   await client.query(
-    "insert into admin_sessions(token_hash,email,expires_at,mfa_verified) values ($1,$2,$3,$4)",
-    [digest(token), email, expiresAt, mfaVerified],
+    "insert into admin_sessions(token_hash,email,expires_at,mfa_verified,trusted_device_id) values ($1,$2,$3,$4,$5)",
+    [digest(token), email, expiresAt, mfaVerified, deviceId],
   );
-  return { token, expiresAt: expiresAt.toISOString() };
+  return { token, maxAge, expiresAt: expiresAt.toISOString() };
 }
 
 export async function revokeAdminSession(request: FastifyRequest) {
@@ -120,23 +133,26 @@ async function getAdminAuthError(request: FastifyRequest) {
       const {
         rows: [row],
       } = await getPool().query(
-        `select s.id, lower(s.email) as email, s.mfa_verified, a.role
+        `select s.id, lower(s.email) as email, s.mfa_verified, a.role, s.trusted_device_id
          from admin_sessions s left join studio_accounts a on a.email=lower(s.email)
+         left join studio_trusted_devices d on d.id=s.trusted_device_id and d.account_id=a.id
          where s.token_hash=$1 and s.expires_at>now() and coalesce(a.enabled,true)
-           and (a.mfa_secret is null or s.mfa_verified)`,
+           and (s.mfa_verified or (a.mfa_secret is null and s.trusted_device_id is null)
+                or (a.mfa_secret is not null and d.expires_at>now()))`,
         [digest(token)],
       );
       if (row) {
         const owner = row.email === getAdminLoginEmail();
         if (
           (owner && (!row.role || row.role === "owner")) ||
-          (!owner && row.role && row.role !== "owner" && row.mfa_verified)
+          (!owner && row.role && row.role !== "owner" && (row.mfa_verified || row.trusted_device_id))
         ) {
           identities.set(request, {
             email: row.email,
             role: owner ? "owner" : row.role,
             sessionId: row.id,
             mfaVerified: row.mfa_verified,
+            deviceId: row.trusted_device_id ?? undefined,
           });
         }
       }
