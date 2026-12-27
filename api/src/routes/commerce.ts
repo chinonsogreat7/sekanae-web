@@ -138,7 +138,10 @@ export async function registerCommerce(app: FastifyInstance) {
     const db = getPool();
     return ok({
       issues: (
-        await db.query("select order_id from payment_issues where resolved_at is null order by detected_at")
+        await db.query(`select i.order_id, array(
+          select e.extra_payment_reference from payment_events e
+          where e.order_id = i.order_id and e.extra_payment_reference is not null order by e.processed_at
+        ) as extra_payments from payment_issues i where i.resolved_at is null order by i.detected_at`)
       ).rows,
       stock: (
         await db.query(`select p.id,p.name,i.quantity,i.variants,i.updated_at::text as updated,p.cost_cents,

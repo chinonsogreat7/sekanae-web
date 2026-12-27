@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+const stockVersion = z.string().min(1).max(64).optional();
+
 export const productBodySchema = z.object({
   id: z.string().min(1),
   slug: z.string().min(1),
@@ -21,6 +23,7 @@ export const productBodySchema = z.object({
   rating: z.number().min(0).max(5).default(0),
   reviews: z.number().int().min(0).default(0),
   stock: z.number().int().min(0).default(0),
+  stockVersion,
   tags: z.array(z.string().min(1)).default([]),
   isNew: z.boolean().optional(),
   isBridalPreview: z.boolean().optional(),
@@ -67,4 +70,5 @@ export const idParamSchema = z.object({
 
 export const inventoryBodySchema = z.object({
   quantity: z.number().int().min(0),
+  stockVersion,
 });

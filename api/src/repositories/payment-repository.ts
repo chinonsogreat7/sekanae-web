@@ -1,4 +1,4 @@
-import {flagPayment,lockStock} from "../services/reservations.js";
+import { flagPayment, lockStock } from "../services/reservations.js";
 import { randomUUID } from "node:crypto";
 import { getPool } from "../db/pool.js";
 import {
@@ -41,15 +41,8 @@ export async function completeStripePaymentInDatabase(input: CompleteStripePayme
   try {
     await client.query("begin");
 
-    const eventResult = await client.query(
-      `
-        insert into payment_events (id, provider, event_type, order_id)
-        values ($1, 'stripe', $2, $3)
-        on conflict (id) do nothing
-      `,
-      [input.eventId, input.eventType, input.orderId],
-    );
-
+    // The event FK takes a shared lock on this order. Lock the order first so
+    // concurrent browser and webhook confirmations never have to upgrade it.
     const existingOrderResult = await client.query<OrderRow>(
       `
         select *
@@ -67,28 +60,25 @@ export async function completeStripePaymentInDatabase(input: CompleteStripePayme
       return { alreadyProcessed: false };
     }
 
-    if (input.amountTotal !== existingOrder.total_cents || input.currency?.toUpperCase() !== existingOrder.currency) {
+    const settled = existingOrder.payment_status === "paid" || existingOrder.payment_status === "refunded";
+    const differentPayment = existingOrder.stripe_intent && input.stripeIntent
+      ? existingOrder.stripe_intent !== input.stripeIntent
+      : existingOrder.payment_reference !== input.paymentReference;
+    const extraReference = settled && differentPayment && input.amountTotal !== 0
+      ? input.stripeIntent || input.paymentReference
+      : null;
+
+    if (!extraReference && (input.amountTotal !== existingOrder.total_cents || input.currency?.toUpperCase() !== existingOrder.currency)) {
       // Do not record the event or change inventory until the charged amount is reconciled.
       throw new Error("Payment amount or currency does not match the order.");
     }
 
-    if (!eventResult.rowCount || existingOrder.payment_status === "paid" || existingOrder.payment_status === "refunded") {
-      const itemsResult = await client.query<OrderItemRow>(
-        `
-          select *
-          from order_items
-          where order_id = $1
-          order by created_at asc
-        `,
-        [input.orderId],
-      );
-
-      await client.query("commit");
-      return {
-        order: mapOrderFromRows(existingOrder, itemsResult.rows),
-        alreadyProcessed: true,
-      };
-    }
+    const eventResult = await client.query(
+      `insert into payment_events (id, provider, event_type, order_id, extra_payment_reference)
+       values ($1, 'stripe', $2, $3, $4)
+       on conflict do nothing`,
+      [input.eventId, input.eventType, input.orderId, extraReference],
+    );
 
     const itemsResult = await client.query<OrderItemRow>(
       `
@@ -100,8 +90,21 @@ export async function completeStripePaymentInDatabase(input: CompleteStripePayme
       [input.orderId],
     );
 
-    await lockStock(client,input.orderId);
-    await client.query("delete from inventory_holds where order_id=$1",[input.orderId]);
+    if (!eventResult.rowCount || settled) {
+      // Keep the original charge, stock movement and receipt. Record a separate
+      // charge for manual reconciliation before acknowledging its first event.
+      if (eventResult.rowCount && extraReference) {
+        await flagPayment(client, input.orderId, extraReference);
+      }
+      await client.query("commit");
+      return {
+        order: mapOrderFromRows(existingOrder, itemsResult.rows),
+        alreadyProcessed: true,
+      };
+    }
+
+    await lockStock(client, input.orderId);
+    await client.query("delete from inventory_holds where order_id=$1", [input.orderId]);
     for (const item of itemsResult.rows) {
       const inventoryResult = await client.query<{ quantity: number }>(
         `
@@ -169,7 +172,7 @@ export async function completeStripePaymentInDatabase(input: CompleteStripePayme
     };
   } catch (error) {
     await client.query("rollback");
-    await flagPayment(client,input.orderId);
+    await flagPayment(client, input.orderId);
     throw error;
   } finally {
     client.release();

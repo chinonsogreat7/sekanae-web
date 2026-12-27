@@ -5,7 +5,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { CatalogFeedback } from "../src/components/CatalogFeedback";
 import { products } from "../packages/catalog/src/index";
 import { destinations, findDestination } from "../packages/catalog/src/destinations";
-import { getAttemptKey, rememberOrder, finishAttempt, discardAttempt } from "../src/utils/checkout";
+import { getAttemptKey, rememberOrder, resumableOrder, finishAttempt, discardAttempt } from "../src/utils/checkout";
+import { QuoteSummary } from "../src/components/QuoteSummary";
 import { metadata, productSchema } from "../src/utils/metadata";
 import { CustomSelect } from "../src/components/CustomSelect";
 import { ProductImage } from "../src/components/ProductImage";
@@ -92,6 +93,28 @@ test("checkout retries keep a key only for an unchanged quote and destination", 
   rememberOrder("paid", cart);
   assert.equal(finishAttempt("paid", cart), true);
   assert.equal(finishAttempt("paid", cart), false);
+});
+
+test("a last-unit quote offers the previous payment only for the matching cart", async () => {
+  discardAttempt();
+  const cart = [{ productId: "p-001", color: "Ivory", quantity: 1, giftWrap: false }];
+  await getAttemptKey({
+    currency: "EUR", items: cart, expectedTotal: 640,
+    customer: { name: "Tester", email: "tester@example.test" },
+    shippingAddress: { country: "Malta", city: "Valletta", line1: "1 Test Street" },
+  });
+  rememberOrder("reserved", cart);
+  const summary = (resumeOrderId?: string) => renderToStaticMarkup(createElement(QuoteSummary, {
+    loading: false, error: null, retry() {}, resumeOrderId,
+    quote: {
+      canCheckout: false, currency: "EUR", total: 0, tax: 0, taxRate: 0, taxIncluded: true,
+      subtotal: 0, shipping: 0, discount: 0,
+      items: [{ ...cart[0], name: "Scarf", unitPrice: 640, lineTotal: 0, isAvailable: false }],
+    },
+  }));
+  assert.match(summary(resumableOrder(cart)), /resuming payment/);
+  assert.doesNotMatch(summary(resumableOrder([{ ...cart[0], quantity: 2 }])), /resuming payment/);
+  discardAttempt();
 });
 
 test("delivery uses a required native field and consistent country names and codes", () => {

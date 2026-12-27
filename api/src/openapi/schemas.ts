@@ -61,6 +61,7 @@ const productSchema = {
     reviews: { type: "integer", minimum: 0 },
     variantStock:{type:"object",additionalProperties:{type:"integer",minimum:0}},
     stock: { type: "integer", minimum: 0 },
+    stockVersion: { type: "string", minLength: 1, maxLength: 64 },
     tags: { type: "array", items: { type: "string" } },
     isNew: { type: "boolean" },
     isBridalPreview: { type: "boolean" },
@@ -489,6 +490,7 @@ export const openApiSchemas = {
     required: ["quantity"],
     properties: {
       quantity: { type: "integer", minimum: 0 },
+      stockVersion: { type: "string", minLength: 1, maxLength: 64 },
     },
   },
   adminArchiveResponse: {

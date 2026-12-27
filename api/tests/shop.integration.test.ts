@@ -128,12 +128,15 @@ test("launch, stock, fulfilment and reporting", { skip: !database }, async (t) =
       const ids = await Promise.all([create(), create()]);
       const attempts = await Promise.allSettled(ids.map((id) => reserveOrder(id, "first")));
       assert.equal(attempts.filter((a) => a.status === "fulfilled").length, 1);
+      // Either request can win. Let the other shopper buy after the hold expires.
+      const winner = ids[attempts.findIndex((a) => a.status === "fulfilled")];
+      const buyer = ids[attempts.findIndex((a) => a.status === "rejected")];
       assert.equal((await get("products")).json().data[0].variantStock.Ivory, 0);
       await db.query("update inventory_holds set expires_at=now()-interval '1 second'");
       assert.equal((await get("products")).json().data[0].variantStock.Ivory, 1);
-      await reserveOrder(ids[0], "first");
+      await reserveOrder(buyer, "first");
       const payment = {
-        orderId: ids[0],
+        orderId: buyer,
         eventId: "test",
         eventType: "test",
         paymentReference: "mock",
@@ -145,9 +148,12 @@ test("launch, stock, fulfilment and reporting", { skip: !database }, async (t) =
       await completeStripePaymentInDatabase(payment);
       await completeStripePaymentInDatabase(payment);
       assert.equal((await get("admin/operations", headers)).json().data.issues.length, 0);
+      const remaining = await db.query("select order_id, expires_at <= now() as expired from inventory_holds");
+      assert.deepEqual(remaining.rows, [{ order_id: winner, expired: true }]);
+      await checkShop();
       assert.equal((await db.query("select from inventory_holds")).rowCount, 0);
       assert.equal((await get("products")).json().data[0].stock, 3);
-      const path = "/api/admin/orders/" + ids[0];
+      const path = "/api/admin/orders/" + buyer;
       for (const status of ["processing", "fulfilled"]) {
         const revision = (await app.inject({ url: path, headers })).json().data.revision;
         const res = await app.inject({

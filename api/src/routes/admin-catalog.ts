@@ -165,13 +165,14 @@ export async function registerAdminCatalogRoutes(app: FastifyInstance) {
         400: openApiSchemas.error,
         401: openApiSchemas.error,
         404: openApiSchemas.error,
+        409: openApiSchemas.error,
         503: openApiSchemas.error,
       },
     },
   }, async (request, reply) => {
     const { id } = idParamSchema.parse(request.params);
-    const { quantity } = inventoryBodySchema.parse(request.body);
-    const product = await updateInventoryInDatabase(id, quantity);
+    const { quantity, stockVersion } = inventoryBodySchema.parse(request.body);
+    const product = await updateInventoryInDatabase(id, quantity, stockVersion);
 
     if (!product) {
       return reply.status(404).send({

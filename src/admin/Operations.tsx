@@ -6,7 +6,7 @@ import { destinations } from "../../packages/catalog/src/destinations";
 import "../components/commerce.css";
 type OperationsData = {
   waiting: number;
-  issues: { order_id: string }[];
+  issues: { order_id: string; extra_payments?: string[] }[];
   stock: {
     id: string;
     name: string;
@@ -66,6 +66,9 @@ export function Operations({ request, onChange }: { request: AdminRequest; onCha
             {data.issues.map((i) => (
               <article key={i.order_id}>
                 <p role="alert">Check payment for order {i.order_id} against Stripe.</p>
+                {!!i.extra_payments?.length && (
+                  <p>Additional payments recorded for this order include {i.extra_payments.join(", ")}. Check each in Stripe before marking this reviewed.</p>
+                )}
                 <button
                   disabled={busy}
                   onClick={() => {

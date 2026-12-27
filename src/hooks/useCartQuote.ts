@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { getCartQuote, type CartQuote } from "../api/orders";
 import { useStore } from "../context/store-context";
+import { resumableOrder } from "../utils/checkout";
 
 export function useCartQuote(country?:string) {
   const { cartItems, currency, promoCode } = useStore();
@@ -20,5 +21,12 @@ export function useCartQuote(country?:string) {
     return () => { current = false; };
   }, [inputKey, attempt]);
   const current = result?.key === inputKey ? result : null;
-  return { destination:country,quote: current?.quote ?? null, error: current?.error ?? null, loading: cartItems.length > 0 && !current, retry };
+  return {
+    destination: country,
+    resumeOrderId: resumableOrder(cartItems),
+    quote: current?.quote ?? null,
+    error: current?.error ?? null,
+    loading: cartItems.length > 0 && !current,
+    retry,
+  };
 }

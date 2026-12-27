@@ -3,12 +3,13 @@ import { formatCurrencyAmount } from "../utils/money";
 
 type Props = {
   destination?: string;
+  resumeOrderId?: string;
   quote: CartQuote | null;
   loading: boolean;
   error: string | null;
   retry: () => void;
 };
-export function QuoteSummary({ quote, loading, error, retry, destination }: Props) {
+export function QuoteSummary({ quote, loading, error, retry, destination, resumeOrderId }: Props) {
   if (loading) return <p role="status">Checking prices and delivery…</p>;
   if (error)
     return (
@@ -64,7 +65,11 @@ export function QuoteSummary({ quote, loading, error, retry, destination }: Prop
           </div>
         </>
       ) : (
-        <p role="alert">Please update unavailable items in your cart before checkout.</p>
+        <p role="alert">
+          {resumeOrderId
+            ? "Your previous checkout may still have these items reserved. Try resuming payment above before changing your cart."
+            : "Please update unavailable items in your cart before checkout."}
+        </p>
       )}
     </>
   );

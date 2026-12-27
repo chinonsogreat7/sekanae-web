@@ -22,6 +22,7 @@ type ProductRow = {
   status: "draft" | "published";
   variants?:Record<string,number>;
   stock: number;
+  stock_version?: string;
   images: string[];
   product_colors: string[];
   product_occasions: string[];
@@ -58,6 +59,7 @@ function mapProduct(row: ProductRow): Product {
     rating: Number(row.rating),
     reviews: row.reviews,
     stock: row.stock,
+    stockVersion: row.stock_version,
     variantStock:row.variants??undefined,
     tags: row.product_tags.length ? row.product_tags : undefined,
     isNew: row.is_new || undefined,
@@ -265,6 +267,7 @@ export async function getProductByIdFromDatabase(id: string, options: { includeD
     `
       select
         p.*,
+        ${options.includeDrafts ? "i.updated_at::text as stock_version," : ""}
         i.variants,coalesce(i.quantity, 0) as stock,
         coalesce((select array_agg(pi.url order by pi.sort_order) from product_images pi where pi.product_id = p.id), '{}'::text[]) as images,
         coalesce((select array_agg(pc.color order by pc.sort_order) from product_colors pc where pc.product_id = p.id), '{}'::text[]) as product_colors,
@@ -287,6 +290,7 @@ export async function listAdminProductsFromDatabase(archived = false): Promise<P
     `
       select
         p.*,
+        i.updated_at::text as stock_version,
         i.variants,coalesce(i.quantity, 0) as stock,
         coalesce((select array_agg(pi.url order by pi.sort_order) from product_images pi where pi.product_id = p.id), '{}'::text[]) as images,
         coalesce((select array_agg(pc.color order by pc.sort_order) from product_colors pc where pc.product_id = p.id), '{}'::text[]) as product_colors,

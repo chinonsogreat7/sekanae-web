@@ -79,7 +79,7 @@ export function CartPage() {
           )}
         </section>
         <aside className="summary-card">
-          <ResumeCheckout/>
+          <ResumeCheckout order={quoteState.resumeOrderId} expand={quoteState.quote?.canCheckout === false} />
           <h2>Order Summary</h2>
           {hasCartItems && <PromoCodeField quote={quoteState.quote} loading={quoteState.loading} />}
           {hasCartItems ? (

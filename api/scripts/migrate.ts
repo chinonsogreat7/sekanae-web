@@ -31,6 +31,7 @@ const migrationFiles = [
   "026_reservations.sql",
   "027_insights.sql",
   "028_passkeys.sql",
+  "029_checkout_reconciliation.sql",
 ];
 
 async function migrate() {

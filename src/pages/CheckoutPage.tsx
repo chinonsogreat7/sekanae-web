@@ -210,7 +210,7 @@ export function CheckoutPage() {
           )}
         </section>
         <aside className="summary-card">
-          <ResumeCheckout/>
+          <ResumeCheckout order={quoteState.resumeOrderId} expand={quoteState.quote?.canCheckout === false} />
           <h2>Order Summary</h2>
           {hasCartItems && <PromoCodeField quote={quoteState.quote} loading={quoteState.loading} disabled={isSubmitting} />}
           {hasCartItems ? <QuoteSummary {...quoteState} /> : <p className="summary-note">Add a piece to see delivery and payment options.</p>}

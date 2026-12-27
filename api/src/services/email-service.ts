@@ -43,18 +43,25 @@ export function baseEmailHtml(title: string, body: string) {
 }
 
 export async function sendEmail(input: SendEmailInput): Promise<EmailSendResult> {
-  if (!config.RESEND_API_KEY) {
+  // Staging may only send a real one-time code to the designated tester.
+  // Never redirect another customer's email or use the staging key for campaigns.
+  const staging = config.DEPLOYMENT_STAGE === "staging";
+  const allowedCode = input.to.toLowerCase() === config.STAGING_AUTH_EMAIL &&
+    ["customer_account_code", "customer_sign_in_code"].includes(input.template);
+  const apiKey = staging ? (allowedCode ? config.STAGING_AUTH_RESEND_API_KEY : undefined) : config.RESEND_API_KEY;
+  if (!apiKey) {
+    const errorMessage = staging ? "Delivery disabled by staging policy." : "RESEND_API_KEY is not configured.";
     await recordEmailEvent({
       orderId: input.orderId,
       recipient: input.to,
       template: input.template,
       subject: input.subject,
       status: "skipped",
-      errorMessage: "RESEND_API_KEY is not configured.",
+      errorMessage,
     });
     return {
       status: "skipped",
-      errorMessage: "RESEND_API_KEY is not configured.",
+      errorMessage,
     };
   }
 
@@ -64,7 +71,7 @@ export async function sendEmail(input: SendEmailInput): Promise<EmailSendResult>
       signal: AbortSignal.timeout(15000),
       headers: {
         ...(input.idempotencyKey ? {"Idempotency-Key":input.idempotencyKey}:{}),
-        Authorization: `Bearer ${config.RESEND_API_KEY}`,
+        Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({

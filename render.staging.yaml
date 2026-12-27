@@ -21,6 +21,12 @@ services:
         value: staging
       - key: CROSS_SITE_COOKIES
         value: "true"
+      - key: STAGING_AUTH_EMAIL
+        sync: false
+      - key: STAGING_AUTH_RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
       - key: DATABASE_URL
         fromDatabase:
           name: sekanae-staging-db

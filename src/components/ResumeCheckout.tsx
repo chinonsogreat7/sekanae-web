@@ -1,16 +1,14 @@
 import { useState } from "react";
 import { createCheckoutSession } from "../api/orders";
 import { useStore } from "../context/store-context";
-import { resumableOrder } from "../utils/checkout";
 
-export function ResumeCheckout() {
-  const { cartItems, customerAccount } = useStore();
-  const order = resumableOrder(cartItems);
+export function ResumeCheckout({ order, expand }: { order?: string; expand?: boolean }) {
+  const { customerAccount } = useStore();
   const [message, say] = useState(""),
     [busy, work] = useState(false);
   if (!order) return null;
   return (
-    <details className="shopping-tools">
+    <details className="shopping-tools" open={expand || undefined}>
       <summary>Resume your previous payment</summary>
       <p>
         Use the original email to continue with the same delivery details and total. Stock is reserved for up

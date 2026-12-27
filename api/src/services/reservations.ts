@@ -62,20 +62,27 @@ export async function releaseFailedAttempt(orderId: string, attempt: string, exp
     );
   });
 }
-export async function flagPayment(client: PoolClient, orderId: string) {
+export async function flagPayment(client: PoolClient, orderId: string, extraReference?: string) {
   const {
     rows: [issue],
   } = await client.query(
-    `insert into payment_issues(order_id) select id from orders where id=$1 and payment_status not in ('paid','refunded')
- on conflict(order_id) do update set detected_at=now(),resolved_at=null where payment_issues.resolved_at is not null returning detected_at`,
-    [orderId],
+    `with candidate as (
+       select id from orders where id=$1 and ($2 or payment_status not in ('paid','refunded')) for update
+     )
+     insert into payment_issues(order_id) select id from candidate
+     on conflict(order_id) do update set detected_at=clock_timestamp(), resolved_at=null
+       where $2 or payment_issues.resolved_at is not null
+     returning detected_at`,
+    [orderId, Boolean(extraReference)],
   );
   if (issue)
     await queueNotice(
-      "payment:" + orderId + ":" + issue.detected_at.getTime(),
+      "payment:" + orderId + ":" + (extraReference ?? issue.detected_at.getTime()),
       ownerEmail(),
-      "Payment needs review",
-      "Check Stripe and Studio for order " + orderId + " before dispatch.",
+      extraReference ? "Additional payment needs review" : "Payment needs review",
+      extraReference
+        ? `Check additional Stripe payment ${extraReference} for order ${orderId}. Do not dispatch twice.`
+        : "Check Stripe and Studio for order " + orderId + " before dispatch.",
       client,
     );
 }

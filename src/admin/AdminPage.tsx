@@ -111,6 +111,7 @@ type ProductDraft = {
   rating: string;
   reviews: string;
   stock: string;
+  stockVersion?: string;
   isNew: boolean;
   isBridalPreview: boolean;
   tags: string;
@@ -509,6 +510,7 @@ function productToDraft(product: Product): ProductDraft {
     rating: String(product.rating),
     reviews: String(product.reviews),
     stock: String(product.stock),
+    stockVersion: product.stockVersion,
     isNew: Boolean(product.isNew),
     isBridalPreview: Boolean(product.isBridalPreview),
     tags: productTags(product).join(", "),
@@ -540,6 +542,7 @@ function draftToProduct(draft: ProductDraft): Product {
     rating: Number(draft.rating),
     reviews: Number(draft.reviews),
     stock: Number(draft.stock),
+    stockVersion: draft.stockVersion,
     tags,
     isNew: draft.isNew || tags.includes("New arrival") || undefined,
     isBridalPreview: draft.isBridalPreview || tags.includes("Bridal preview") || undefined,
@@ -1322,7 +1325,7 @@ function Studio({reset}: {reset:()=>void}) {
 
           await readAdmin<Product>(`/api/admin/products/${encodeURIComponent(product.id)}/inventory`, {
             method: "PATCH",
-            body: JSON.stringify({ quantity }),
+            body: JSON.stringify({ quantity, stockVersion: product.stockVersion }),
           });
           continue;
         }
@@ -1608,7 +1611,7 @@ function Studio({reset}: {reset:()=>void}) {
     }
   }
 
-  async function updateInventory(productId: string) {
+  async function updateInventory({ id: productId, stockVersion }: Product) {
     const quantity = Number(inventoryDrafts[productId]);
 
     if (!Number.isInteger(quantity) || quantity < 0) {
@@ -1619,7 +1622,7 @@ function Studio({reset}: {reset:()=>void}) {
     try {
       const payload = await readAdmin<Product>(`/api/admin/products/${encodeURIComponent(productId)}/inventory`, {
         method: "PATCH",
-        body: JSON.stringify({ quantity }),
+        body: JSON.stringify({ quantity, stockVersion }),
       });
       setProductMessage(`${payload.data.name} inventory updated to ${payload.data.stock}.`);
       await readProducts();
@@ -2320,7 +2323,7 @@ function Studio({reset}: {reset:()=>void}) {
                     }))}
                     aria-label={`${product.name} inventory`}
                   />
-                  <button type="button" aria-label={"Update stock for " + product.name} onClick={() => updateInventory(product.id)}>Update</button>
+                  <button type="button" aria-label={"Update stock for " + product.name} onClick={() => updateInventory(product)}>Update</button>
                 </span>
                 <span className="admin-row-actions">
                   <Link className="admin-inline-button" to={`${adminBase}/products/${encodeURIComponent(product.id)}`}>

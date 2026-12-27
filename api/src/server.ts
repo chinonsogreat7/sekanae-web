@@ -110,7 +110,11 @@ export async function buildServer() {
   app.get("/ready",async(_request,reply)=>{
     reply.header("Cache-Control","no-store");
     try {
-      const probe={text:"select 1 from shop_notices,available_inventory,studio_passkeys,shop_returns,product_views limit 0",query_timeout:3000};
+      const probe = {
+        text: `select orders.checkout_request_hash, payment_events.extra_payment_reference
+          from shop_notices, available_inventory, studio_passkeys, shop_returns, product_views, orders, payment_events limit 0`,
+        query_timeout: 3000,
+      };
       await getPool().query(probe);
       return {status:"ready",revision:process.env.RENDER_GIT_COMMIT};
     } catch {return reply.code(503).send({status:"unavailable"});}

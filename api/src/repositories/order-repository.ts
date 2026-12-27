@@ -29,6 +29,7 @@ export type OrderRow = {
   payment_status: PaymentStatus;
   payment_provider: string | null;
   payment_reference: string | null;
+  stripe_intent: string | null;
   shipping_address: AddressInput;
   billing_address: AddressInput | null;
   notes: string | null;
@@ -121,6 +122,21 @@ export async function getOrderItems(orderIds: string[]) {
   }, new Map<string, OrderItemRow[]>());
 }
 
+export async function getHeldCheckout(key: string, email: string, requestHash: string) {
+  const { rows } = await getPool().query<OrderRow>(
+    `select o.* from orders o
+      where o.checkout_key = $1 and lower(o.customer_email) = lower($2)
+        and o.checkout_request_hash = $3 and o.status = 'pending'
+        and o.payment_status in ('unpaid', 'requires_action', 'failed')
+        and exists (select from inventory_holds h where h.order_id = o.id and h.expires_at > now())`,
+    [key, email, requestHash],
+  );
+  const row = rows[0];
+  if (!row) return;
+  const items = await getOrderItems([row.id]);
+  return mapOrderFromRows(row, items.get(row.id) ?? []);
+}
+
 export async function createOrderInDatabase(input: CreateOrderInput): Promise<{ order: Order; created: boolean } | undefined> {
   const pool = getPool();
   const client = await pool.connect();
@@ -153,9 +169,10 @@ export async function createOrderInDatabase(input: CreateOrderInput): Promise<{ 
           discount_cents,
           promo_code,
           checkout_key,
-          checkout_fingerprint
+          checkout_fingerprint,
+          checkout_request_hash
         )
-        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
         on conflict (checkout_key) do nothing
         returning *
       `,
@@ -178,6 +195,7 @@ export async function createOrderInDatabase(input: CreateOrderInput): Promise<{ 
         input.promoCode,
         input.checkoutKey,
         input.checkoutFingerprint,
+        input.checkoutRequestHash,
       ],
     );
 
