@@ -26,6 +26,55 @@ services:
         name: Content-Security-Policy-Report-Only
         value: "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://sekanae-api.onrender.com https://api.cloudinary.com"
     routes:
+      # Serve each page's metadata on direct visits before the SPA fallback.
+      - type: rewrite
+        source: /admin
+        destination: /admin/index.html
+      - type: rewrite
+        source: /admin/*
+        destination: /admin/index.html
+      - type: rewrite
+        source: /sekanae-studio
+        destination: /sekanae-studio/index.html
+      - type: rewrite
+        source: /sekanae-studio/*
+        destination: /sekanae-studio/index.html
+      - type: rewrite
+        source: /about
+        destination: /about/index.html
+      - type: rewrite
+        source: /cart
+        destination: /cart/index.html
+      - type: rewrite
+        source: /checkout
+        destination: /checkout/index.html
+      - type: rewrite
+        source: /checkout/success
+        destination: /checkout/success/index.html
+      - type: rewrite
+        source: /shop
+        destination: /shop/index.html
+      - type: rewrite
+        source: /collections
+        destination: /collections/index.html
+      - type: rewrite
+        source: /lookbook
+        destination: /lookbook/index.html
+      - type: rewrite
+        source: /bridal
+        destination: /bridal/index.html
+      - type: rewrite
+        source: /client-care
+        destination: /client-care/index.html
+      - type: rewrite
+        source: /privacy
+        destination: /privacy/index.html
+      - type: rewrite
+        source: /returns
+        destination: /returns/index.html
+      - type: rewrite
+        source: /shipping
+        destination: /shipping/index.html
       - type: rewrite
         source: /*
         destination: /index.html
