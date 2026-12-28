@@ -28,9 +28,9 @@ export function AdminGlobalSearch({ request, products, adminBase, role }: { role
           !canView(role,"customers") ? {data:[]} : latestRequest.current<Array<{ id: string; name?: string; email: string }>>(`/api/admin/customers?q=${q}&limit=5`, { signal: controller.signal }),
         ]);
         if (controller.signal.aborted) return;
-        const matches = products.filter((product) => [product.name, product.id, product.slug, product.category, product.material].some((field) => field.toLowerCase().includes(value.toLowerCase()))).slice(0, 5);
+        const matches = products.filter((product) => [product.sku ?? "", product.name, product.id, product.slug, product.category, product.material].some((field) => field.toLowerCase().includes(value.toLowerCase()))).slice(0, 5);
         setResults([
-          ...matches.map((product) => ({ group: "Products", title: product.name, detail: `${product.category} · ${product.status ?? "published"}`, href: `${adminBase}/products/${encodeURIComponent(product.id)}` })),
+          ...matches.map((product) => ({ group: "Products", title: product.name, detail: [product.sku, product.category, product.status ?? "published"].filter(Boolean).join(" · "), href: `${adminBase}/products/${encodeURIComponent(product.id)}` })),
           ...orders.data.map((order) => ({ group: "Orders", title: `#${order.id.slice(0, 8)} · ${order.customer.name}`, detail: order.status, href: `${adminBase}/orders?order=${encodeURIComponent(order.id)}` })),
           ...customers.data.map((customer) => ({ group: "Customers", title: customer.name || customer.email, detail: customer.email, href: `${adminBase}/customers/${encodeURIComponent(customer.id)}` })),
         ]);

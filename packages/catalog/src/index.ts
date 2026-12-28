@@ -4,6 +4,7 @@ export type ProductCategory = string;
 
 export type Product = {
   id: string;
+  sku?: string;
   slug: string;
   name: string;
   category: ProductCategory;

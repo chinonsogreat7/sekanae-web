@@ -9,6 +9,7 @@ type OperationsData = {
   issues: { order_id: string; extra_payments?: string[] }[];
   stock: {
     id: string;
+    sku: string | null;
     name: string;
     cost_cents: number | null;
     quantity: number;
@@ -90,7 +91,7 @@ export function Operations({ request, onChange }: { request: AdminRequest; onCha
                   <option value="">Select a piece</option>
                   {data.stock.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.name}
+                      {p.sku ? `${p.sku} · ${p.name}` : p.name}
                     </option>
                   ))}
                 </select>

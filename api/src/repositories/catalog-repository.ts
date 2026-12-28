@@ -4,6 +4,7 @@ import type { Collection, Product } from "../../../packages/catalog/src/index.js
 
 type ProductRow = {
   id: string;
+  sku?: string | null;
   slug: string;
   name: string;
   category: Product["category"];
@@ -36,6 +37,10 @@ type CollectionRow = {
   image_url: string;
   cta: string;
 };
+
+function mapAdminProduct(row: ProductRow): Product {
+  return { ...mapProduct(row), sku: row.sku ?? undefined };
+}
 
 function mapProduct(row: ProductRow): Product {
   return {
@@ -281,7 +286,8 @@ export async function getProductByIdFromDatabase(id: string, options: { includeD
     [id],
   );
 
-  return result.rows[0] ? mapProduct(result.rows[0]) : undefined;
+  if (!result.rows[0]) return undefined;
+  return options.includeDrafts ? mapAdminProduct(result.rows[0]) : mapProduct(result.rows[0]);
 }
 
 export async function listAdminProductsFromDatabase(archived = false): Promise<Product[]> {
@@ -304,7 +310,7 @@ export async function listAdminProductsFromDatabase(archived = false): Promise<P
     [!archived],
   );
 
-  return result.rows.map(mapProduct);
+  return result.rows.map(mapAdminProduct);
 }
 
 export async function listCollectionsFromDatabase(archived = false): Promise<Collection[]> {

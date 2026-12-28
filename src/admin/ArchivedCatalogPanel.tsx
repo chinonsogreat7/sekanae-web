@@ -26,7 +26,7 @@ export function ArchivedCatalogPanel({ kind, request, onBack, onRestored }: {
       .then(({ data }) => {
         if (controller.signal.aborted) return;
         setItems(data.map(item => "name" in item
-          ? { id: item.id, name: item.name, image: item.images[0], detail: `${item.category} · Stock: ${item.stock} · Restores as ${item.status ?? "published"}` }
+          ? { id: item.id, name: item.name, image: item.images[0], detail: [item.sku, item.category, `Stock: ${item.stock}`, `Restores as ${item.status ?? "published"}`].filter(Boolean).join(" · ") }
           : { id: item.id, name: item.title, image: item.image, detail: item.description }));
       }).catch(() => { if (!controller.signal.aborted) setError(`Archived ${kind} couldn’t load. Please try again.`); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
@@ -56,7 +56,7 @@ export function ArchivedCatalogPanel({ kind, request, onBack, onRestored }: {
       <button type="button" onClick={onBack}>Active {kind}</button>
     </div>
     <div className="admin-archive-tools">
-      <label>Search archived {kind}<input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search by name…" /></label>
+      <label>Search archived {kind}<input value={query} onChange={event => setQuery(event.target.value)} placeholder={kind === "products" ? "Search by name or SKU…" : "Search by name…"} /></label>
       <button type="button" disabled={loading || Boolean(busy)} onClick={() => setAttempt(value => value + 1)}>Refresh</button>
     </div>
     {message && <p className="admin-status" role="status">{message}</p>}

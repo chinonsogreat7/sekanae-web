@@ -2,8 +2,35 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { productCsvColumns, productCsvRowErrors, productCsvRowToProduct, productCsvTemplate, productImportRowsFromCsv } from "../../src/admin/product-csv.js";
 import { productImportBodySchema } from "../src/routes/admin-catalog-schemas.js";
+import { csvReviewSchema } from "../../packages/admin/src/workflows.js";
 
 const minimalCsv = "name,category,price,stock,status\nTest bag,Handbags,12.50,3,draft";
+test("SKU is optional at column U, and earlier files and saved reviews remain usable", () => {
+  assert.equal(productCsvTemplate().split("\n")[0].split(",")[20], "sku");
+  for (const header of ["SKU", "sourceSKU", "sku"]) {
+    const [row] = productImportRowsFromCsv(`name,category,price,stock,status,${header}\nPiece,Test,12,3,draft, ab-01.2_a `);
+    assert.equal(productCsvRowToProduct(row).sku, "AB-01.2_A");
+    assert.equal(csvReviewSchema.parse({filename:"a.csv",rows:[row]}).rows[0].values.sku, "ab-01.2_a");
+  }
+  assert.throws(() => productImportRowsFromCsv("name,category,price,stock,status,SKU,sourceSKU\nA,X,1,1,draft,A,B"), /unique/);
+  const [legacy] = productImportRowsFromCsv(minimalCsv);
+  Reflect.deleteProperty(legacy.values, "sku");
+  const restored = csvReviewSchema.parse({filename:"old.csv",rows:[legacy]}).rows[0];
+  assert.equal(restored.values.sku, "");
+  assert.equal(productCsvRowToProduct(restored).sku, undefined);
+});
+test("SKU validation checks both the current file and catalog without conflating empty codes", () => {
+  const rows = productImportRowsFromCsv("name,category,price,stock,status,sku\nA,X,1,1,draft,x-1\nB,X,2,1,draft,X-1");
+  for (const row of rows) assert.match(productCsvRowErrors(row,rows,[],[]).join(), /same SKU/);
+  assert.match(productCsvRowErrors(rows[0],[rows[0]],[productCsvRowToProduct(rows[1])],[]).join(), /SKU already exists/);
+  for (const invalid of ["X 1","X/2","=1+1","X".repeat(65)]) {
+    rows[0].values.sku = invalid;
+    assert.match(productCsvRowErrors(rows[0],rows,[],[]).join(), /SKU/);
+    assert.equal(productImportBodySchema.safeParse({...productCsvRowToProduct(rows[1]),sku:invalid}).success,false);
+  }
+  for (const row of rows) row.values.sku = "";
+  assert.deepEqual(productCsvRowErrors(rows[0],rows,[],[]), []);
+});
 test("only A, B, D, N and T are required, with safe defaults accepted by the import API", () => {
   assert.deepEqual([0, 1, 3, 13, 19].map((index) => productCsvColumns[index]), ["name", "category", "price", "stock", "status"]);
   const rows = productImportRowsFromCsv(minimalCsv);
