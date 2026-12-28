@@ -111,8 +111,8 @@ export async function buildServer() {
     reply.header("Cache-Control","no-store");
     try {
       const probe = {
-        text: `select orders.checkout_request_hash, payment_events.extra_payment_reference
-          from shop_notices, available_inventory, studio_passkeys, shop_returns, product_views, orders, payment_events limit 0`,
+        text: `select orders.checkout_request_hash, payment_events.extra_payment_reference, products.sku
+          from shop_notices, available_inventory, studio_passkeys, shop_returns, product_views, orders, payment_events, products limit 0`,
         query_timeout: 3000,
       };
       await getPool().query(probe);

@@ -1,9 +1,11 @@
 import { z } from "zod";
+import { productSkuSchema } from "../../../packages/admin/src/workflows.js";
 
 const stockVersion = z.string().min(1).max(64).optional();
 
 export const productBodySchema = z.object({
   id: z.string().min(1),
+  sku: productSkuSchema.optional(),
   slug: z.string().min(1),
   name: z.string().min(1),
   category: z.string().min(1),
@@ -47,6 +49,13 @@ export const productImportBodySchema = productBodySchema.extend({
     shipping: z.string().default(""),
   }),
 });
+
+// Incomplete CSV drafts can be edited before photography and merchandising.
+// Only explicit drafts use the relaxed fields. Publishing still validates the full form.
+export const productSaveSchema = z.union([
+  productImportBodySchema.extend({ status: z.literal("draft") }),
+  productBodySchema.extend({ status: z.literal("published").default("published") }),
+]);
 
 export const collectionBodySchema = z.object({
   id: z.string().min(1),

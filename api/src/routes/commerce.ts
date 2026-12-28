@@ -144,7 +144,7 @@ export async function registerCommerce(app: FastifyInstance) {
         ) as extra_payments from payment_issues i where i.resolved_at is null order by i.detected_at`)
       ).rows,
       stock: (
-        await db.query(`select p.id,p.name,i.quantity,i.variants,i.updated_at::text as updated,p.cost_cents,
+        await db.query(`select p.id,p.name,p.sku,i.quantity,i.variants,i.updated_at::text as updated,p.cost_cents,
  array(select color from product_colors where product_id=p.id order by sort_order) colors from inventory i join products p on p.id=i.product_id where p.active order by p.name`)
       ).rows,
       rates: await rates(),

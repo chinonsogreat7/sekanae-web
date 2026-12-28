@@ -2,7 +2,7 @@ import type { Product } from "../data/catalog";
 
 // Keep this order stable: spreadsheet columns A, B, D, N and T are required.
 export { productCsvColumns } from "../../packages/admin/src/workflows";
-import { productCsvColumns } from "../../packages/admin/src/workflows";
+import { productCsvColumns, productSkuSchema } from "../../packages/admin/src/workflows";
 export type ProductCsvColumn = typeof productCsvColumns[number];
 export const requiredProductCsvColumns = ["name", "category", "price", "stock", "status"] as const;
 export type ProductCsvValues = Record<ProductCsvColumn, string>;
@@ -13,6 +13,7 @@ export type ProductCsvRow = {
   imported?: boolean;
 };
 export const productCsvLabels: Record<ProductCsvColumn, string> = {
+  sku: "SKU",
   name: "Name (A)", category: "Category (B)", collection: "Collection", price: "Price in EUR (D)",
   colors: "Colors", material: "Material", occasion: "Occasions", imageFiles: "Image file names",
   description: "Description", detailsMaterials: "Materials details", detailsDimensions: "Dimensions",
@@ -83,7 +84,8 @@ function parseCsv(text: string) {
 export function productImportRowsFromCsv(text: string): ProductCsvRow[] {
   const [header, ...data] = parseCsv(text);
   if (!header) throw new Error("Upload a CSV with product headers.");
-  const headers = header.cells.map((value) => value.toLowerCase());
+  // Read the earlier handover files without silently losing their source SKU.
+  const headers = header.cells.map((value) => value.toLowerCase() === "sourcesku" ? "sku" : value.toLowerCase());
   const missing = requiredProductCsvColumns.filter((column) => !headers.includes(column.toLowerCase()));
   if (missing.length) throw new Error(`Missing required CSV columns: ${missing.join(", ")}. Use the template headers.`);
   const namedHeaders = headers.filter(Boolean);
@@ -102,6 +104,16 @@ export function productCsvRowErrors(row: ProductCsvRow, rows: ProductCsvRow[], e
   if (row.imported) return [];
   const { values } = row;
   const errors: string[] = [];
+  const sku = productSkuSchema.safeParse(values.sku);
+  if (!sku.success) errors.push(sku.error.issues[0].message);
+  else if (sku.data) {
+    if (rows.some((other) => other !== row && other.values.sku.trim().toUpperCase() === sku.data)) {
+      errors.push("Another CSV row has the same SKU.");
+    }
+    if (existing.some((product) => product.sku === sku.data)) {
+      errors.push("This SKU already exists. Edit the existing product instead.");
+    }
+  }
   for (const field of requiredProductCsvColumns) {
     if (!values[field].trim()) errors.push(`${productCsvLabels[field]} is required.`);
   }
@@ -136,6 +148,7 @@ export function productCsvRowToProduct(row: ProductCsvRow, images: string[] = []
   const slug = productCsvSlug(v.name);
   const tags = splitList(v.tags);
   return {
+    sku: productSkuSchema.parse(v.sku) || undefined,
     id: `p-${slug}`, slug, name: v.name.trim(), category: v.category.trim(),
     collection: v.collection.trim() || v.category.trim(), price: Number(v.price),
     colors: splitList(v.colors), material: v.material.trim(), occasion: splitList(v.occasion), images,

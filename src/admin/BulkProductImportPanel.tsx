@@ -260,7 +260,7 @@ export function BulkProductImportPanel({ products, request, uploadImages, import
   return <section className="admin-bulk-upload" aria-label="CSV product import">
     <div><strong>Bulk add products</strong>
       <p>1. Select CSV → 2. Review and edit → 3. Confirm import</p>
-      <p>Required: A name, B category, D price (EUR), N stock, T status (draft or published). All other columns are optional. Keep the template headers; optional columns may be left blank or omitted.</p>
+      <p>Include name, category, price in EUR, stock and status (draft or published). Optional column U accepts a unique SKU. Older files can use sourceSKU.</p>
     </div>
     <div className="admin-bulk-actions">
       <button type="button" onClick={downloadTemplate}><ClipboardList size={15} /> Download template</button>
@@ -306,9 +306,9 @@ export function BulkProductImportPanel({ products, request, uploadImages, import
                 setPage(Math.min(page, Math.max(1, Math.ceil((rows.length - 1) / perPage))));
               }}>Remove row</button>}
             </div>
-            <div className="admin-csv-fields">{requiredProductCsvColumns.map((column) => field(row, column))}</div>
+            <div className="admin-csv-fields">{field(row, "sku")}{requiredProductCsvColumns.map((column) => field(row, column))}</div>
             <details><summary>Optional details · images, descriptions and defaults</summary>
-              <div className="admin-csv-fields admin-csv-optional">{productCsvColumns.filter((column) => !(requiredProductCsvColumns as readonly string[]).includes(column)).map((column) => field(row, column))}</div>
+              <div className="admin-csv-fields admin-csv-optional">{productCsvColumns.filter((column) => column !== "sku" && !(requiredProductCsvColumns as readonly string[]).includes(column)).map((column) => field(row, column))}</div>
             </details>
             {!row.values.imageFiles.trim() && !row.imported && <p>No image supplied. This product will be imported without photos.</p>}
             {rowErrors.length > 0 && <ul className="admin-bulk-errors">{rowErrors.map((error) => <li key={error}>{error}</li>)}</ul>}

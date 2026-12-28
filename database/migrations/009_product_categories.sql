@@ -30,8 +30,9 @@ select
   true
 from (
   select distinct category
-  from products
-  where trim(category) <> ''
+  from products p
+  -- This backfill runs on every boot, including before 013 adds status on a fresh database.
+  where trim(category) <> '' and p.active and coalesce(to_jsonb(p)->>'status', 'published') = 'published'
 ) product_category_values
 on conflict (id) do update set
   name = excluded.name,

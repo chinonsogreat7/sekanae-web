@@ -3,6 +3,18 @@
   --studio-ink: #231f19;
   --studio-muted: #60594e;
 }
+.admin-page .studio-sku {
+  display: block;
+  margin-top: 4px;
+  font-family: ui-monospace, monospace;
+  color: var(--studio-muted);
+  overflow-wrap: anywhere;
+}
+.admin-page .admin-product-facts > span,
+.admin-page .admin-product-table .admin-row > a > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .admin-page :is(button, a, summary, input, select, textarea):focus-visible,
 .admin-page h2[tabindex]:focus {
   outline: 3px solid #126c96;

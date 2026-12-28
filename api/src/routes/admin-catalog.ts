@@ -10,7 +10,7 @@ import {
   collectionBodySchema,
   idParamSchema,
   inventoryBodySchema,
-  productBodySchema,
+  productSaveSchema,
   productImportBodySchema,
 } from "./admin-catalog-schemas.js";
 import {
@@ -41,7 +41,7 @@ export async function registerAdminCatalogRoutes(app: FastifyInstance) {
       querystring: archiveQuery,
       security: [{ bearerAuth: [] }],
       response: {
-        200: openApiSchemas.productListResponse,
+        200: openApiSchemas.adminProductListResponse,
         400: openApiSchemas.error,
         401: openApiSchemas.error,
         503: openApiSchemas.error,
@@ -98,7 +98,7 @@ export async function registerAdminCatalogRoutes(app: FastifyInstance) {
       security: [{ bearerAuth: [] }],
       body: openApiSchemas.adminProductBody,
       response: {
-        200: openApiSchemas.productResponse,
+        200: openApiSchemas.adminProductResponse,
         400: openApiSchemas.error,
         409: openApiSchemas.error,
         401: openApiSchemas.error,
@@ -106,7 +106,7 @@ export async function registerAdminCatalogRoutes(app: FastifyInstance) {
       },
     },
   }, async (request) => {
-    const product = productBodySchema.parse(request.body);
+    const product = productSaveSchema.parse(request.body);
     const savedProduct = await upsertProductInDatabase(product);
 
     await recordAuditLog({
@@ -115,7 +115,7 @@ export async function registerAdminCatalogRoutes(app: FastifyInstance) {
       entityType: "product",
       entityId: savedProduct.id,
       summary: `Saved product ${savedProduct.name}`,
-      metadata: { slug: savedProduct.slug, stock: savedProduct.stock },
+      metadata: { slug: savedProduct.slug, sku: savedProduct.sku, stock: savedProduct.stock },
     });
 
     return ok(savedProduct);
@@ -132,7 +132,7 @@ export async function registerAdminCatalogRoutes(app: FastifyInstance) {
         required: [...openApiSchemas.adminProductBody.required, "stock", "status"],
       },
       response: {
-        200: openApiSchemas.productResponse,
+        200: openApiSchemas.adminProductResponse,
         400: openApiSchemas.error,
         401: openApiSchemas.error,
         409: openApiSchemas.error,
@@ -148,7 +148,7 @@ export async function registerAdminCatalogRoutes(app: FastifyInstance) {
       entityType: "product",
       entityId: savedProduct.id,
       summary: `Imported product ${savedProduct.name} from reviewed CSV`,
-      metadata: { slug: savedProduct.slug, stock: savedProduct.stock, status: savedProduct.status },
+      metadata: { slug: savedProduct.slug, sku: savedProduct.sku, stock: savedProduct.stock, status: savedProduct.status },
     });
     return ok(savedProduct);
   });
@@ -161,7 +161,7 @@ export async function registerAdminCatalogRoutes(app: FastifyInstance) {
       params: openApiSchemas.idParams,
       body: openApiSchemas.adminInventoryBody,
       response: {
-        200: openApiSchemas.productResponse,
+        200: openApiSchemas.adminProductResponse,
         400: openApiSchemas.error,
         401: openApiSchemas.error,
         404: openApiSchemas.error,

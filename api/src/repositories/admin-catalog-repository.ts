@@ -1,4 +1,5 @@
 import type { Collection, Product } from "../../../packages/catalog/src/index.js";
+import { productSkuSchema } from "../../../packages/admin/src/workflows.js";
 import type { PoolClient } from "pg";
 import { getPool } from "../db/pool.js";
 import {
@@ -72,21 +73,21 @@ export async function upsertProductInDatabase(product: ProductWrite, options: { 
   const isNew = product.isNew || tags.some((tag) => tag.toLowerCase() === "new arrival");
   const isBridalPreview = product.isBridalPreview || tags.some((tag) => tag.toLowerCase() === "bridal preview");
   const status = product.status ?? "published";
+  const sku = product.sku === undefined ? undefined : productSkuSchema.parse(product.sku);
 
   try {
     await client.query("begin");
 
-    await client.query(
-      `
-        insert into product_categories (id, name, sort_order, active)
-        values ($1, $2, 100, true)
-        on conflict (id) do update set
-          name = excluded.name,
-          active = true,
-          updated_at = now()
-      `,
-      [categoryIdFromName(product.category), product.category],
-    );
+    // Drafts must not add or reactivate categories in the public shop.
+    if (status === "published") {
+      await client.query(
+        `insert into product_categories (id, name, sort_order, active)
+         values ($1, $2, 100, true)
+         on conflict (id) do update set
+           name = excluded.name, active = true, updated_at = now()`,
+        [categoryIdFromName(product.category), product.category],
+      );
+    }
 
     const saved = await client.query(
       `
@@ -108,10 +109,12 @@ export async function upsertProductInDatabase(product: ProductWrite, options: { 
           is_new,
           is_bridal_preview,
           status,
-          active
+          active,
+          sku
         )
-        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, nullif($20::text, ''))
         on conflict (id) do update set
+          sku = case when $20::text is null then products.sku else excluded.sku end,
           slug = excluded.slug,
           name = excluded.name,
           category = excluded.category,
@@ -153,6 +156,7 @@ export async function upsertProductInDatabase(product: ProductWrite, options: { 
         status,
         true,
         Boolean(options.createOnly),
+        sku,
       ],
     );
 
@@ -212,6 +216,9 @@ export async function upsertProductInDatabase(product: ProductWrite, options: { 
     await client.query("commit");
   } catch (error) {
     await client.query("rollback");
+    if ((error as { constraint?: string }).constraint === "products_sku_unique") {
+      throw Object.assign(new Error("This SKU belongs to another product. Check active and archived products."), { statusCode: 409 });
+    }
     if (options.createOnly && (error as { code?: string }).code === "23505") {
       throw Object.assign(new Error("A product with this ID or URL already exists. Rename the CSV product before importing."), { statusCode: 409 });
     }

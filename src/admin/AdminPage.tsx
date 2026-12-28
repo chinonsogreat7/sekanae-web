@@ -12,7 +12,7 @@ import { listenForSignOut, notifySignOut, sessionFetch } from "../api/session";
 import { ArchivedCatalogPanel } from "./ArchivedCatalogPanel";
 import { AdminGlobalSearch } from "./AdminGlobalSearch";
 import { OrderFiltersPanel } from "./OrderFiltersPanel";
-import { emptyOrderFilters, lowStockThreshold, type OrderFilters } from "../../packages/admin/src/workflows";
+import { emptyOrderFilters, lowStockThreshold, productSkuSchema, type OrderFilters } from "../../packages/admin/src/workflows";
 import { BulkProductImportPanel } from "./BulkProductImportPanel";
 import { PromoCodesPanel } from "./PromoCodesPanel";
 import {
@@ -94,6 +94,7 @@ type AdminSessionResponse = {
 
 type ProductDraft = {
   id: string;
+  sku: string;
   slug: string;
   name: string;
   category: string;
@@ -400,6 +401,7 @@ function toDateTimeInputValue(value?: string) {
 function createProductDraft(): ProductDraft {
   return {
     id: "",
+    sku: "",
     slug: "",
     name: "",
     category: "Jewelry",
@@ -493,6 +495,7 @@ function categoryToDraft(category: ProductCategoryOption): CategoryDraft {
 function productToDraft(product: Product): ProductDraft {
   return {
     id: product.id,
+    sku: product.sku ?? "",
     slug: product.slug,
     name: product.name,
     category: product.category,
@@ -523,6 +526,7 @@ function draftToProduct(draft: ProductDraft): Product {
 
   return {
     id: draft.id.trim() || productIdFromName(draft.name),
+    sku: productSkuSchema.parse(draft.sku),
     slug: draft.slug.trim() || slugify(draft.name),
     name: draft.name.trim(),
     category: draft.category,
@@ -745,6 +749,7 @@ function Studio({reset}: {reset:()=>void}) {
     return adminProducts.filter((product) => {
       const matchesSearch = !search || [
         product.name,
+        product.sku ?? "",
         product.category,
         product.collection,
         product.material,
@@ -1207,8 +1212,21 @@ function Studio({reset}: {reset:()=>void}) {
       return;
     }
 
-    if (!parseList(productDraft.images).length) {
-      setProductMessage("Upload at least one product image before saving.");
+    const sku = productSkuSchema.safeParse(productDraft.sku);
+    if (!sku.success) {
+      setProductMessage(sku.error.issues[0].message);
+      return;
+    }
+    if (sku.data && adminProducts.some((product) => product.sku === sku.data && product.id !== productDraft.id)) {
+      setProductMessage("Another product already uses this SKU.");
+      return;
+    }
+    if (productDraft.status === "published" && !parseList(productDraft.images).length) {
+      setProductMessage("Upload at least one product image before publishing.");
+      return;
+    }
+    if (productDraft.status === "published" && !parseList(productDraft.colors).length) {
+      setProductMessage("Add a colour before publishing.");
       return;
     }
 
@@ -1387,14 +1405,14 @@ function Studio({reset}: {reset:()=>void}) {
   function updateProductName(value: string) {
     setProductDraft((current) => {
       const generatedSlug = slugify(value);
-      const shouldRefreshGeneratedSlug = !current.slug || current.slug === slugify(current.name);
-      const shouldRefreshGeneratedId = !current.id || current.id === productIdFromName(current.name);
+      // An imported product's generated identity must survive a rename.
+      const creating = routePath === "products/new";
 
       return {
         ...current,
         name: value,
-        slug: shouldRefreshGeneratedSlug ? generatedSlug : current.slug,
-        id: shouldRefreshGeneratedId ? productIdFromName(value) : current.id,
+        slug: creating ? generatedSlug : current.slug,
+        id: creating ? productIdFromName(value) : current.id,
       };
     });
   }
@@ -2181,7 +2199,7 @@ function Studio({reset}: {reset:()=>void}) {
               <input
                 value={productSearch}
                 onChange={(event) => setProductSearch(event.target.value)}
-                placeholder="Search name, material, tag..."
+                placeholder="Search name, SKU, material, tag…"
               />
             </label>
             <CustomSelect
@@ -2304,7 +2322,8 @@ function Studio({reset}: {reset:()=>void}) {
                   />
                 </span>
                 <Link to={`${adminBase}/products/${encodeURIComponent(product.id)}`}>
-                  <img src={product.images[0]} alt="" /> {product.name}
+                  {product.images[0] && <img src={product.images[0]} alt="" />}
+                  <span>{product.name}{product.sku && <small className="studio-sku">{product.sku}</small>}</span>
                 </Link>
                 <span>
                   <span className={`admin-status-pill admin-status-pill-${product.status ?? "published"}`}>
@@ -2382,8 +2401,10 @@ function Studio({reset}: {reset:()=>void}) {
           </div>
         </div>
         <div className="admin-product-detail-grid">
-          <img src={selectedProduct.images[0]} alt={selectedProduct.name} />
+          {selectedProduct.images[0] ? <img src={selectedProduct.images[0]} alt={selectedProduct.name} /> :
+            <div className="admin-media-empty">No product photos yet.</div>}
           <div className="admin-product-facts">
+            <span><strong>SKU</strong>{selectedProduct.sku || "Unassigned"}</span>
             <span><strong>Price</strong>{formatMoney(selectedProduct.price, "EUR")}</span>
             <span><strong>Stock</strong>{selectedProduct.stock}</span>
             <span><strong>Material</strong>{selectedProduct.material}</span>
@@ -2415,6 +2436,7 @@ function Studio({reset}: {reset:()=>void}) {
   }
 
   function renderProductForm(formTitle: string) {
+    const publishing = productDraft.status === "published";
     return (
       <section className="admin-panel admin-panel-wide">
         <div className="panel-heading">
@@ -2450,6 +2472,12 @@ function Studio({reset}: {reset:()=>void}) {
                 Product name
                 <input value={productDraft.name} onChange={(event) => updateProductName(event.target.value)} required />
               </label>
+              <label>
+                SKU (optional)
+                <input value={productDraft.sku} onChange={(event) => setProductDraft((current) => ({ ...current, sku: event.target.value }))}
+                  maxLength={64} spellCheck={false} autoCapitalize="characters" aria-describedby="sku-help" />
+                <small id="sku-help">Use a unique code, including across archived products. Letters save in uppercase.</small>
+              </label>
               <CustomSelect
                 label="Category"
                 className="admin-custom-select admin-form-select"
@@ -2473,7 +2501,7 @@ function Studio({reset}: {reset:()=>void}) {
               </label>
               <label>
                 Material
-                <input value={productDraft.material} onChange={(event) => setProductDraft((current) => ({ ...current, material: event.target.value }))} required />
+                <input value={productDraft.material} onChange={(event) => setProductDraft((current) => ({ ...current, material: event.target.value }))} required={publishing} />
               </label>
             </div>
           </section>
@@ -2511,7 +2539,7 @@ function Studio({reset}: {reset:()=>void}) {
           <section className="admin-form-section">
             <div>
               <h3>Media</h3>
-              <p>Upload and arrange product photos. The primary image appears first across the storefront.</p>
+              <p>Drafts can be saved without photos. The first image becomes the storefront cover.</p>
             </div>
             <div className="admin-form-stack">
               <div
@@ -2595,7 +2623,7 @@ function Studio({reset}: {reset:()=>void}) {
               <div className="admin-control-group">
                 Colors
                 <div className="admin-color-editor">
-                  {(parseList(productDraft.colors).length ? parseList(productDraft.colors) : ["#000000"]).map((color, index) => (
+                  {parseList(productDraft.colors).map((color, index) => (
                     <div className="admin-color-row" key={`product-color-${index}`}>
                       <input
                         type="color"
@@ -2604,7 +2632,7 @@ function Studio({reset}: {reset:()=>void}) {
                         aria-label={`Color ${index + 1}`}
                       />
                       <strong>{color}</strong>
-                      <button type="button" onClick={() => removeProductColor(index)} disabled={parseList(productDraft.colors).length <= 1}>
+                      <button type="button" onClick={() => removeProductColor(index)} disabled={publishing && parseList(productDraft.colors).length <= 1}>
                         Remove
                       </button>
                     </div>
@@ -2618,7 +2646,7 @@ function Studio({reset}: {reset:()=>void}) {
                   value={productDraft.occasion}
                   onChange={(event) => setProductDraft((current) => ({ ...current, occasion: event.target.value }))}
                   placeholder="Travel, Gift, Evening"
-                  required
+                  required={publishing}
                 />
               </label>
               <div className="admin-control-group">
@@ -2682,19 +2710,19 @@ function Studio({reset}: {reset:()=>void}) {
               </label>
               <label>
                 Materials detail
-                <textarea value={productDraft.detailsMaterials} onChange={(event) => setProductDraft((current) => ({ ...current, detailsMaterials: event.target.value }))} required />
+                <textarea value={productDraft.detailsMaterials} onChange={(event) => setProductDraft((current) => ({ ...current, detailsMaterials: event.target.value }))} required={publishing} />
               </label>
               <label>
                 Dimensions
-                <textarea value={productDraft.detailsDimensions} onChange={(event) => setProductDraft((current) => ({ ...current, detailsDimensions: event.target.value }))} required />
+                <textarea value={productDraft.detailsDimensions} onChange={(event) => setProductDraft((current) => ({ ...current, detailsDimensions: event.target.value }))} required={publishing} />
               </label>
               <label>
                 Care
-                <textarea value={productDraft.detailsCare} onChange={(event) => setProductDraft((current) => ({ ...current, detailsCare: event.target.value }))} required />
+                <textarea value={productDraft.detailsCare} onChange={(event) => setProductDraft((current) => ({ ...current, detailsCare: event.target.value }))} required={publishing} />
               </label>
               <label>
                 Shipping
-                <textarea value={productDraft.detailsShipping} onChange={(event) => setProductDraft((current) => ({ ...current, detailsShipping: event.target.value }))} required />
+                <textarea value={productDraft.detailsShipping} onChange={(event) => setProductDraft((current) => ({ ...current, detailsShipping: event.target.value }))} required={publishing} />
               </label>
             </div>
           </section>

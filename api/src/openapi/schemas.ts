@@ -242,6 +242,14 @@ const orderSchema = {
   },
 } as const;
 
+const adminProductSchema = {
+  ...productSchema,
+  properties: {
+    ...productSchema.properties,
+    sku: { type: "string", description: "Optional unique Studio stock code. Omit to preserve or send an empty string to clear." },
+  },
+} as const;
+
 const adminProductBodySchema = {
   type: "object",
   required: [
@@ -259,7 +267,7 @@ const adminProductBodySchema = {
     "details",
   ],
   properties: {
-    ...productSchema.properties,
+    ...adminProductSchema.properties,
   },
 } as const;
 
@@ -467,6 +475,13 @@ export const openApiSchemas = {
     },
   },
   adminProductBody: adminProductBodySchema,
+  adminProductResponse: {
+    type: "object", required: ["data"], properties: { data: adminProductSchema },
+  },
+  adminProductListResponse: {
+    type: "object", required: ["data", "meta"],
+    properties: { data: { type: "array", items: adminProductSchema }, meta: productListMetaSchema },
+  },
   adminCollectionBody: adminCollectionBodySchema,
   adminCategoryBody: adminCategoryBodySchema,
   studioOrderResponse: {

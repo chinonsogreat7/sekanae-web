@@ -1,6 +1,9 @@
 import { z } from "zod";
 
 export const lowStockThreshold = 5;
+export const productSkuSchema = z.string().trim()
+  .regex(/^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/, "Use up to 64 letters, numbers, dots, hyphens or underscores. Start the SKU with a letter or number.")
+  .toUpperCase();
 export const orderStatuses = ["pending", "paid", "processing", "fulfilled", "cancelled", "refunded"] as const;
 export const paymentStatuses = ["unpaid", "requires_action", "paid", "failed", "refunded"] as const;
 const date = z.string().refine((value) => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value), "Choose a valid date.");
@@ -16,9 +19,11 @@ export type OrderFilters = z.infer<typeof orderFiltersSchema>;
 export const emptyOrderFilters: OrderFilters = { q: "", email: "", status: "", paymentStatus: "", from: "", to: "" };
 export const productCsvColumns = [
   "name", "category", "collection", "price", "colors", "material", "occasion", "imageFiles", "description",
-  "detailsMaterials", "detailsDimensions", "detailsCare", "detailsShipping", "stock", "rating", "reviews", "tags", "isNew", "isBridalPreview", "status",
+  "detailsMaterials", "detailsDimensions", "detailsCare", "detailsShipping", "stock", "rating", "reviews", "tags", "isNew", "isBridalPreview", "status", "sku",
 ] as const;
-const csvValuesSchema = z.object(Object.fromEntries(productCsvColumns.map((key) => [key, z.string().max(20000)])) as Record<typeof productCsvColumns[number], z.ZodString>);
+// Older saved reviews predate the SKU column. Keep invalid entries editable.
+const csvValuesSchema = z.object(Object.fromEntries(productCsvColumns.map((key) => [key, z.string().max(20000)])) as Record<typeof productCsvColumns[number], z.ZodString>)
+  .extend({ sku: z.string().max(20000).default("") });
 export const csvReviewSchema = z.object({
   filename: z.string().min(1).max(255),
   rows: z.array(z.object({
