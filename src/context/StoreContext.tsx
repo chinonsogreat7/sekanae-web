@@ -1,3 +1,4 @@
+import {commerce} from "../api/commerce";
 import { listenForSignOut, notifySignOut } from "../api/session";
 import { useDialogFocus } from "../hooks/useDialogFocus";
 import { useLocation } from "react-router-dom";
@@ -295,10 +296,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   function addToCart(productId: string, selectedColor: string) {
     const product = products.find((candidate) => candidate.id === productId);
-    if (!product || product.stock < 1 || (product.colors.length ? !product.colors.includes(selectedColor) : selectedColor !== "Default")) {
+    if (!product || (product.variantStock?.[selectedColor]??product.stock)<1 || (product.colors.length ? !product.colors.includes(selectedColor) : selectedColor !== "Default")) {
       setAccountNotice({ message: "Please select an available color.", tone: "error" });
       return;
     }
+    void commerce("activity",{event:"cart"}).catch(()=>{});
     setCartItems((items) => {
       const existing = items.find((item) => item.productId === productId && item.color === selectedColor);
       if (existing) {

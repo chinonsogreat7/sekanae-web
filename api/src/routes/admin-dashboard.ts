@@ -55,6 +55,7 @@ export async function registerAdminDashboardRoutes(app: FastifyInstance) {
         queues: Record<string, number>;
         catalog: Record<string, number>;
         planned_hold: boolean;
+        unresolved: number;
         order_count: string;
         customer_count: string;
         low_stock_count: string;
@@ -68,6 +69,7 @@ export async function registerAdminDashboardRoutes(app: FastifyInstance) {
           select lower(email) as email from newsletter_subscribers
         )
         select
+          (select count(*)::int from payment_issues where resolved_at is null) as unresolved,
           exists(select 1 from store_settings where key='studio_planned_hold') as planned_hold,
           jsonb_build_object(
             'awaiting',(select count(*) from orders where status='paid' and payment_status='paid' and refund_state is distinct from 'pending'),
@@ -123,6 +125,7 @@ export async function registerAdminDashboardRoutes(app: FastifyInstance) {
         queues: metrics.queues,
         catalog: metrics.catalog,
         plannedHold: metrics.planned_hold,
+        unresolved: metrics.unresolved,
         orders: Number(metrics?.order_count ?? 0),
         customers: Number(metrics?.customer_count ?? 0),
         lowStock: Number(metrics?.low_stock_count ?? 0),

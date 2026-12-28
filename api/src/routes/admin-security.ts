@@ -347,7 +347,7 @@ export async function registerAdminSecurityRoutes(app: FastifyInstance) {
         [id, change.action === "role" ? change.role : null, change.action !== "disable"],
       );
       if (!row) return false;
-      await revokeStudioAccess(client, { id, email: row.email });
+      await revokeStudioAccess(client, { id, email: row.email },change.action==="disable");
       if (change.action === "disable")
         await client.query("delete from studio_recovery_codes where account_id=$1", [id]);
       await recordAuditLog(

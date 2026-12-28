@@ -8,11 +8,15 @@ const db = process.env.CHECKOUT_TEST_DATABASE_URL;
 test("checkout retries keep one order, payment session and stock movement", { skip: !db }, async (t) => {
   process.env.DATABASE_URL = db;
   process.env.NODE_ENV = "test";
+  process.env.ADMIN_API_KEY = "checkout-local-test-key";
+  process.env.ADMIN_LOGIN_EMAIL = "owner@example.test";
   delete process.env.RESEND_API_KEY;
   delete process.env.STRIPE_SECRET_KEY;
   const { registerOrderRoutes } = await import("../src/routes/orders.js");
   const { registerPaymentRoutes } = await import("../src/routes/payments.js");
   const { registerStripeWebhookRoutes } = await import("../src/routes/stripe-webhook.js");
+  const { registerAdminCatalogRoutes } = await import("../src/routes/admin-catalog.js");
+  const { registerCommerce } = await import("../src/routes/commerce.js");
   const { registerErrorHandler } = await import("../src/http.js");
   const { config } = await import("../src/config.js");
   const { getPool, closePool } = await import("../src/db/pool.js");
@@ -21,6 +25,13 @@ test("checkout retries keep one order, payment session and stock movement", { sk
   await app.register(registerOrderRoutes);
   await app.register(registerPaymentRoutes);
   await app.register(registerStripeWebhookRoutes);
+  await app.register(registerAdminCatalogRoutes, { prefix: "/api" });
+  await app.register(registerCommerce, { prefix: "/api" });
+  const admin = (method: "GET" | "POST" | "PATCH", route: string, body?: object) =>
+    app.inject({
+      method, url: "/api/admin/" + route, payload: body,
+      headers: { authorization: "Bearer " + process.env.ADMIN_API_KEY },
+    });
   const key = randomUUID();
   const email = key + "@example.com";
   const payload = {
@@ -34,6 +45,13 @@ test("checkout retries keep one order, payment session and stock movement", { sk
   const { replaceCustomerCartInDatabase, getCustomerCartFromDatabase } = await import("../src/repositories/customer-cart-repository.js");
   const { upsertCustomerProfile } = await import("../src/repositories/customer-auth-repository.js");
   try {
+    await pool.query("update inventory set quantity=1 where product_id='p-001'");
+    const readProduct = async () => (await admin("GET", "products")).json().data.find(
+      (product: { id: string }) => product.id === "p-001",
+    );
+    const draft = await readProduct();
+    assert.equal(draft.stock, 1);
+    assert.ok(draft.stockVersion);
     await upsertCustomerProfile({ email, firstName: "Test", lastName: "Shopper" });
     await replaceCustomerCartInDatabase(email, "EUR", [{ ...payload.items[0], giftWrap: true }]);
     const invalid = await post("/orders", { ...payload, shippingAddress: { ...payload.shippingAddress, country: "XX" } });
@@ -60,6 +78,34 @@ test("checkout retries keep one order, payment session and stock movement", { sk
     t.mock.method(sessions, "retrieve", async () => session);
     for (let i = 0; i < 2; i++) assert.equal((await post(url, { email })).json().data.id, session.id);
     assert.equal(create.mock.callCount(), 1);
+    await t.test("only the exact checkout retry can reuse its last-unit reservation", async () => {
+      const retry = await post("/orders", payload);
+      assert.equal(retry.statusCode, 200, retry.body);
+      assert.equal(retry.json().data.id, order.id);
+      for (const change of [
+        { checkoutKey: randomUUID() },
+        { notes: "Changed" },
+        { customer: { ...payload.customer, email: "other@example.test" } },
+        { expectedTotal: 600 },
+      ]) {
+        assert.equal((await post("/orders", { ...payload, ...change })).statusCode, 409);
+      }
+      assert.equal((await pool.query("select from orders where checkout_key=$1", [key])).rowCount, 1);
+      assert.equal((await pool.query("select from inventory_holds where order_id=$1", [order.id])).rowCount, 1);
+    });
+    const secret = "whsec_" + randomUUID();
+    config.STRIPE_WEBHOOK_SECRET = secret;
+    const deliver = (type: string, object: object, signingKey = secret, id = "evt_" + type) => {
+      const payload = JSON.stringify({ id, object: "event", type, data: { object } });
+      const signature = stripe.webhooks.generateTestHeaderString({ payload, secret: signingKey });
+      return app.inject({
+        method: "POST",
+        url: "/stripe/webhook",
+        headers: { "content-type": "application/json", "stripe-signature": signature },
+        payload,
+      });
+    };
+    const issues = async () => (await admin("GET", "operations")).json().data.issues;
     const confirm = () => post("/checkout/confirm", { sessionId: session.id });
     assert.equal((await confirm()).json().error.code, "CHECKOUT_SESSION_NOT_PAID");
     session.status = "complete";
@@ -68,6 +114,37 @@ test("checkout retries keep one order, payment session and stock movement", { sk
     assert.equal((await confirm()).statusCode, 500);
     assert.equal((await pool.query("select 1 from inventory_movements where order_id=$1", [order.id])).rowCount, 0);
     session.amount_total = 64000;
+    await t.test("concurrent signed webhook and browser confirmation settle once without a false alert", async () => {
+      // Hold the row until both requests have reached FOR UPDATE. NO KEY UPDATE
+      // still permits the event FK's KEY SHARE lock, reproducing the old deadlock.
+      const gate = await pool.connect();
+      let waiting = 0;
+      let confirmations;
+      try {
+        await gate.query("begin");
+        await gate.query("select from orders where id=$1 for no key update", [order.id]);
+        confirmations = Promise.all([confirm(), deliver("checkout.session.completed", session)]);
+        const until = Date.now() + 5000;
+        while (waiting < 2 && Date.now() < until) {
+          const locks = await pool.query(
+            `select pid from pg_stat_activity where datname=current_database()
+               and wait_event_type='Lock' and query ilike '%from orders%for update%'`,
+          );
+          waiting = locks.rowCount ?? 0;
+          if (waiting < 2) await new Promise((done) => setTimeout(done, 10));
+        }
+      } finally {
+        await gate.query("rollback");
+        gate.release();
+      }
+      const [receipt, webhook] = await confirmations;
+      assert.equal(waiting, 2);
+      assert.equal(receipt.statusCode, 200, receipt.body);
+      assert.equal(webhook.statusCode, 200, webhook.body);
+      assert.equal((await pool.query("select from payment_events where order_id=$1", [order.id])).rowCount, 2);
+      assert.equal((await pool.query("select from inventory_movements where order_id=$1", [order.id])).rowCount, 1);
+      assert.deepEqual(await issues(), []);
+    });
     const receipts = await Promise.all([confirm(), confirm()]);
     for (const receipt of receipts) {
       assert.equal(receipt.statusCode, 200, receipt.body);
@@ -84,19 +161,42 @@ test("checkout retries keep one order, payment session and stock movement", { sk
     assert.equal((await post(url, { email })).statusCode, 409);
     assert.equal((await getCustomerCartFromDatabase(email))?.items[0].color, "Espresso");
 
+    await t.test("a stale Studio product save or stock patch cannot restore a sold unit", async () => {
+      const sold = await readProduct();
+      assert.equal(sold.stock, 0);
+      assert.notEqual(sold.stockVersion, draft.stockVersion);
+      const stale = await admin("POST", "products", { ...draft, description: "Older description" });
+      assert.equal(stale.statusCode, 409, stale.body);
+      const patch = (stockVersion?: string) =>
+        admin("PATCH", "products/p-001/inventory", { quantity: 1, stockVersion });
+      assert.equal((await patch(draft.stockVersion)).statusCode, 409);
+      assert.equal((await patch()).statusCode, 409);
+      assert.deepEqual(await readProduct(), sold);
+      const fresh = await admin("POST", "products", { ...sold, description: "Updated description" });
+      assert.equal(fresh.statusCode, 200, fresh.body);
+      assert.equal(fresh.json().data.stock, 0);
+      const restock = await patch(fresh.json().data.stockVersion);
+      assert.equal(restock.statusCode, 200, restock.body);
+      assert.equal(restock.json().data.stock, 1);
+    });
+
+    await t.test("a second charge alerts Studio once without changing the original payment", async () => {
+      const extra = { ...session, id: "cs_extra", payment_intent: "pi_extra" };
+      const report = (object: object) => deliver("checkout.session.completed", object, secret, randomUUID());
+      assert.equal((await report(session)).statusCode, 200);
+      assert.deepEqual(await issues(), []);
+      for (const event of [extra, extra, session]) assert.equal((await report(event)).statusCode, 200);
+      assert.deepEqual(await issues(), [{ order_id: order.id, extra_payments: ["pi_extra"] }]);
+      const original = await pool.query("select payment_reference, stripe_intent from orders where id=$1", [order.id]);
+      assert.deepEqual(original.rows[0], { payment_reference: session.id, stripe_intent: session.payment_intent });
+      const notice = await pool.query("select from shop_notices where topic=$1", ["payment:" + order.id + ":pi_extra"]);
+      assert.equal(notice.rowCount, 1);
+      assert.equal((await admin("POST", "operations", { kind: "resolve", id: order.id })).statusCode, 200);
+      assert.equal((await report(extra)).statusCode, 200);
+      assert.deepEqual(await issues(), []);
+    });
+
     await t.test("signed Stripe events reconcile refunds once without a second stock movement", async (t) => {
-      const secret = "whsec_" + randomUUID();
-      config.STRIPE_WEBHOOK_SECRET = secret;
-      const deliver = (type: string, object: object, signingKey = secret) => {
-        const payload = JSON.stringify({ id: "evt_" + type, object: "event", type, data: { object } });
-        const signature = stripe.webhooks.generateTestHeaderString({ payload, secret: signingKey });
-        return app.inject({
-          method: "POST",
-          url: "/stripe/webhook",
-          headers: { "content-type": "application/json", "stripe-signature": signature },
-          payload,
-        });
-      };
       const { getStudioOrder } = await import("../src/repositories/studio-order-repository.js");
       const read = () => getStudioOrder(order.id);
       const intent = session.payment_intent;
@@ -121,6 +221,10 @@ test("checkout retries keep one order, payment session and stock movement", { sk
       refunds.push({ ...refund, amount: session.amount_total - refund.amount });
       assert.equal((await deliver("charge.refunded", { payment_intent: intent })).statusCode, 200);
       assert.equal((await read())?.paymentStatus, "refunded");
+      assert.equal((await deliver("checkout.session.async_payment_succeeded", {
+        ...session, id: "cs_later", payment_intent: "pi_later", amount_total: 65000,
+      })).statusCode, 200);
+      assert.ok((await issues())[0].extra_payments.includes("pi_later"));
       assert.equal((await deliver("checkout.session.completed", session)).statusCode, 200);
       assert.equal((await read())?.paymentStatus, "refunded");
       assert.equal((await pool.query("select 1 from inventory_movements where order_id=$1", [order.id])).rowCount, 1);

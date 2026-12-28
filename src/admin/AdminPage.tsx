@@ -1,3 +1,6 @@
+import { commerce } from "../api/commerce";
+import type { PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/browser";
+import { Operations } from "./Operations";
 import "./studio.css";
 import { AuthenticatorFields, SecurityPanel, TrustBrowserField } from "./SecurityPanel";
 import { RecoveryCodesDialog } from "./RecoveryCodesDialog";
@@ -108,6 +111,7 @@ type ProductDraft = {
   rating: string;
   reviews: string;
   stock: string;
+  stockVersion?: string;
   isNew: boolean;
   isBridalPreview: boolean;
   tags: string;
@@ -188,6 +192,7 @@ type DashboardData = {
     revenue: Totals;
     queues: { awaiting: number; shipping: number; unpaid: number; replies: number };
     plannedHold: boolean;
+    unresolved: number;
     catalog: { published: number; draft: number; archived: number; available: number; soldOut: number };
     orders: number;
     customers: number;
@@ -505,6 +510,7 @@ function productToDraft(product: Product): ProductDraft {
     rating: String(product.rating),
     reviews: String(product.reviews),
     stock: String(product.stock),
+    stockVersion: product.stockVersion,
     isNew: Boolean(product.isNew),
     isBridalPreview: Boolean(product.isBridalPreview),
     tags: productTags(product).join(", "),
@@ -536,6 +542,7 @@ function draftToProduct(draft: ProductDraft): Product {
     rating: Number(draft.rating),
     reviews: Number(draft.reviews),
     stock: Number(draft.stock),
+    stockVersion: draft.stockVersion,
     tags,
     isNew: draft.isNew || tags.includes("New arrival") || undefined,
     isBridalPreview: draft.isBridalPreview || tags.includes("Bridal preview") || undefined,
@@ -971,6 +978,30 @@ function Studio({reset}: {reset:()=>void}) {
     }
   }
 
+  async function signInWithPasskey() {
+    if (isLoggingIn) return;
+    setIsLoggingIn(true);
+    try {
+      const { startAuthentication } = await import("@simplewebauthn/browser");
+      const { id, options } = await commerce<{ id: string; options: PublicKeyCredentialRequestOptionsJSON }>(
+        "admin/passkey/options",
+        { email: loginEmail, password: loginPassword },
+      );
+      const response = await startAuthentication({ optionsJSON: options });
+      await commerce("admin/passkey/verify", { id, response });
+      const data = await commerce<AdminSessionResponse["data"]>("admin/session");
+      setAccount(data.email);
+      setRole(data.role);
+      clearLogin();
+      setLoginMessage(null);
+      setIsAuthenticated(true);
+    } catch {
+      setLoginMessage("Couldn’t verify your passkey. Try your authenticator instead.");
+    } finally {
+      setIsLoggingIn(false);
+    }
+  }
+
   async function signOut() {
     try {
       const response = await sessionFetch(`${apiBaseUrl}/api/admin/session`, { method: "DELETE" });
@@ -1294,7 +1325,7 @@ function Studio({reset}: {reset:()=>void}) {
 
           await readAdmin<Product>(`/api/admin/products/${encodeURIComponent(product.id)}/inventory`, {
             method: "PATCH",
-            body: JSON.stringify({ quantity }),
+            body: JSON.stringify({ quantity, stockVersion: product.stockVersion }),
           });
           continue;
         }
@@ -1580,7 +1611,7 @@ function Studio({reset}: {reset:()=>void}) {
     }
   }
 
-  async function updateInventory(productId: string) {
+  async function updateInventory({ id: productId, stockVersion }: Product) {
     const quantity = Number(inventoryDrafts[productId]);
 
     if (!Number.isInteger(quantity) || quantity < 0) {
@@ -1591,7 +1622,7 @@ function Studio({reset}: {reset:()=>void}) {
     try {
       const payload = await readAdmin<Product>(`/api/admin/products/${encodeURIComponent(productId)}/inventory`, {
         method: "PATCH",
-        body: JSON.stringify({ quantity }),
+        body: JSON.stringify({ quantity, stockVersion }),
       });
       setProductMessage(`${payload.data.name} inventory updated to ${payload.data.stock}.`);
       await readProducts();
@@ -1987,6 +2018,7 @@ function Studio({reset}: {reset:()=>void}) {
     setSavingHold(true);
     try {
       await readAdmin("/api/admin/dashboard/holding-page", { method: "PUT", body: JSON.stringify({ planned }) });
+      invalidateCatalog("");
       await readDashboard();
       void readAudit();
     } catch (error) {
@@ -2023,6 +2055,10 @@ function Studio({reset}: {reset:()=>void}) {
 
     return (
       <>
+        {!!metrics?.unresolved && <p className="admin-status" role="alert">
+          {metrics.unresolved} payment {metrics.unresolved === 1 ? "issue needs" : "issues need"} review.{" "}
+          <a href="#shop-operations">Check payments before dispatch</a>
+        </p>}
         <section className="studio-queues" aria-label="Work queues">
           <button onClick={() => showQueue({status:"paid",paymentStatus:"paid",refund:"exclude_pending"})}><strong>{metrics?.queues?.awaiting ?? "—"}</strong>Awaiting processing</button>
           <button onClick={() => showQueue({status:"processing",paymentStatus:"paid",refund:"exclude_pending"})}><strong>{metrics?.queues?.shipping ?? "—"}</strong>Ready to ship</button>
@@ -2093,9 +2129,9 @@ function Studio({reset}: {reset:()=>void}) {
             </p>
             {metrics?.catalog && <div className="studio-catalog">
               {publicCount === 0 && !metrics.catalog.published && <>
-                <p>Shoppers see “A new edit is on its way”. Marking this as planned only changes Studio and clears when you publish a product.</p>
+                <p>Coming soon changes the storefront headline and pauses empty shop alerts until you publish a product.</p>
                 <button type="button" disabled={savingHold} onClick={() => void markHoldingPage(!metrics.plannedHold)}>
-                  {metrics.plannedHold ? "Clear planned status" : "Mark holding page as planned"}
+                  {metrics.plannedHold ? "Turn off coming soon" : "Show coming soon"}
                 </button>
               </>}
               {!metrics.catalog.available && !metrics.plannedHold && <p role="status">No published products are in stock. Check drafts, archives and inventory.</p>}
@@ -2108,6 +2144,7 @@ function Studio({reset}: {reset:()=>void}) {
             </div>}
           </article>
         </section>
+        <Operations request={readAdmin} onChange={() => { void readDashboard(); void readProducts(); }} />
       </>
     );
   }
@@ -2286,7 +2323,7 @@ function Studio({reset}: {reset:()=>void}) {
                     }))}
                     aria-label={`${product.name} inventory`}
                   />
-                  <button type="button" aria-label={"Update stock for " + product.name} onClick={() => updateInventory(product.id)}>Update</button>
+                  <button type="button" aria-label={"Update stock for " + product.name} onClick={() => updateInventory(product)}>Update</button>
                 </span>
                 <span className="admin-row-actions">
                   <Link className="admin-inline-button" to={`${adminBase}/products/${encodeURIComponent(product.id)}`}>
@@ -3671,7 +3708,7 @@ function Studio({reset}: {reset:()=>void}) {
             {usingRecovery ? (
               <>
                 <p id="recovery-help">Have your new authenticator ready. Using a code signs you out everywhere
-                  and removes all trusted browsers.</p>
+                  and removes all trusted browsers and passkeys.</p>
                 <label>
                   Recovery code
                   <input type="text" autoComplete="off" autoCapitalize="characters" spellCheck={false}
@@ -3688,6 +3725,10 @@ function Studio({reset}: {reset:()=>void}) {
             <button type="submit" disabled={isLoggingIn}>
               {isLoggingIn ? "Checking access" : usingRecovery ? "Start recovery" : challenge?.recovering ? "Confirm replacement" : "Sign in"}
             </button>
+            {!challenge?.setupKey && !usingRecovery && (
+              <button type="button" className="studio-login-option" disabled={isLoggingIn || !loginPassword || !loginEmail}
+                onClick={() => void signInWithPasskey()}>Use password and passkey</button>
+            )}
             {!challenge?.setupKey && (
               <button className="studio-login-option" type="button" disabled={isLoggingIn}
                 onClick={() => selectRecovery(!usingRecovery)}>

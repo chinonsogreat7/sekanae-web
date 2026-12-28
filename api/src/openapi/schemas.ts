@@ -59,7 +59,9 @@ const productSchema = {
     },
     rating: { type: "number", minimum: 0, maximum: 5 },
     reviews: { type: "integer", minimum: 0 },
+    variantStock:{type:"object",additionalProperties:{type:"integer",minimum:0}},
     stock: { type: "integer", minimum: 0 },
+    stockVersion: { type: "string", minLength: 1, maxLength: 64 },
     tags: { type: "array", items: { type: "string" } },
     isNew: { type: "boolean" },
     isBridalPreview: { type: "boolean" },
@@ -102,6 +104,7 @@ const productListMetaSchema = {
   type: "object",
   required: ["total", "limit", "offset", "categories", "colors", "materials", "occasions", "tags"],
   properties: {
+    planned: { type: "boolean" },
     total: { type: "integer", minimum: 0 },
     limit: { type: "integer", minimum: 1 },
     offset: { type: "integer", minimum: 0 },
@@ -340,6 +343,7 @@ export const openApiSchemas = {
     type: "object",
     required: ["items"],
     properties: {
+      country:{type:"string",maxLength:80},
       promoCode: { type: "string", minLength: 1, maxLength: 40 },
       currency: { type: "string", enum: currencyValues },
       items: {
@@ -468,7 +472,7 @@ export const openApiSchemas = {
   studioOrderResponse: {
     type: "object", properties: { data: {
       ...orderSchema, properties: { ...orderSchema.properties,
-        notes: { type: "string" }, revision: { type: "integer" }, adminNotes: { type: "string" },
+        carrier:{type:"string"},tracking:{type:"string"},notes: { type: "string" }, revision: { type: "integer" }, adminNotes: { type: "string" },
         refunded: { type: "number" }, refundState: { type: "string" }, stripeIntent: { type: "string" },
       },
     } },
@@ -478,7 +482,7 @@ export const openApiSchemas = {
     properties: {
       revision: { type: "integer", minimum: 1 },
       status: { type: "string", enum: ["processing", "fulfilled"] },
-      adminNotes: { type: "string", maxLength: 1000 },
+      carrier:{type:"string"},tracking:{type:"string"},adminNotes: { type: "string", maxLength: 1000 },
     },
   },
   adminInventoryBody: {
@@ -486,6 +490,7 @@ export const openApiSchemas = {
     required: ["quantity"],
     properties: {
       quantity: { type: "integer", minimum: 0 },
+      stockVersion: { type: "string", minLength: 1, maxLength: 64 },
     },
   },
   adminArchiveResponse: {

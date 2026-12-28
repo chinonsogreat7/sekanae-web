@@ -1,6 +1,8 @@
+import {ResumeCheckout} from "../components/ResumeCheckout";
 import { PromoCodeField } from "../components/PromoCodeField";
 import { CreditCard, LockKeyhole, Truck } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import {commerce} from "../api/commerce";
+import { useState,useEffect, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { CheckoutError, createCheckoutOrder, createCheckoutSession, type CheckoutAddress } from "../api/orders";
 import { CustomSelect } from "../components/CustomSelect";
@@ -42,7 +44,13 @@ export function CheckoutPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const hasCartItems = cartItems.length > 0;
-  const quoteState = useCartQuote();
+  useEffect(()=>{
+    if(!hasCartItems)return;
+    const timer=window.setTimeout(()=>void commerce("activity",{event:"checkout"}).catch(()=>{}),250);
+    return ()=>window.clearTimeout(timer);
+  },[hasCartItems]);
+  const [country,setCountry]=useState("");
+  const quoteState = useCartQuote(country);
   const hasGiftWrap = cartItems.some((item) => item.giftWrap);
 
   async function handleCheckoutSubmit(event: FormEvent<HTMLFormElement>) {
@@ -77,6 +85,7 @@ export function CheckoutPage() {
         });
       const notes = [
         readFormValue(formData, "notes"),
+        hasGiftWrap && readFormValue(formData,"giftMessage") ? "Gift card — "+readFormValue(formData,"giftMessage") : "",
         giftWrapItems.length > 0 ? `Gift packaging requested for: ${giftWrapItems.join(", ")}.` : "",
       ].filter(Boolean).join("\n");
       const input = {
@@ -168,9 +177,10 @@ export function CheckoutPage() {
               <CustomSelect
                 label="Country / Region"
                 name="country"
+                onChange={setCountry}
                 required
                 autoComplete="country-name"
-                defaultValue=""
+                value={country}
                 options={["", ...destinations.map(({ name }) => name)].map((value) => ({ value, label: value || "Select country" }))}
               />
               <label>First name<input key={`first-${customerAccount?.email ?? "guest"}`} name="firstName" required defaultValue={customerAccount?.firstName ?? ""} autoComplete="given-name" /></label>
@@ -181,7 +191,8 @@ export function CheckoutPage() {
               <label>City<input name="city" required autoComplete="address-level2" /></label>
               <label>State / Region (optional)<input name="region" autoComplete="address-level1" /></label>
               <label>Postal code (optional)<input name="postalCode" autoComplete="postal-code" /></label>
-              <label className="wide">Order note (optional)<textarea name="notes" placeholder="Delivery preferences, engraving notes, or timing requests" /></label>
+              {hasGiftWrap&&<label className="wide">Personal message for the gift card<textarea name="giftMessage" maxLength={240} placeholder="Write a note to the recipient"/></label>}
+              <label className="wide">Order note (optional)<textarea name="notes" maxLength={400} placeholder="Delivery preferences, engraving notes, or timing requests" /></label>
             </div>
             <h2>Payment</h2>
             <div className="stripe-handoff">
@@ -199,6 +210,7 @@ export function CheckoutPage() {
           )}
         </section>
         <aside className="summary-card">
+          <ResumeCheckout order={quoteState.resumeOrderId} expand={quoteState.quote?.canCheckout === false} />
           <h2>Order Summary</h2>
           {hasCartItems && <PromoCodeField quote={quoteState.quote} loading={quoteState.loading} disabled={isSubmitting} />}
           {hasCartItems ? <QuoteSummary {...quoteState} /> : <p className="summary-note">Add a piece to see delivery and payment options.</p>}

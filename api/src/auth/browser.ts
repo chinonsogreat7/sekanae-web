@@ -10,7 +10,7 @@ if (production && (configuredOrigin.protocol !== "https:" || ["localhost", "127.
 export const webOrigins = [...new Set([
   configuredOrigin.origin,
   ...(production
-    ? ["https://sekanae.co", "https://www.sekanae.co"]
+    ? (configuredOrigin.hostname === "sekanae.co" ? ["https://www.sekanae.co"] : [])
     : ["http://localhost:5173", "http://localhost:5174", "http://127.0.0.1:5173", "http://127.0.0.1:5174"]),
 ])];
 

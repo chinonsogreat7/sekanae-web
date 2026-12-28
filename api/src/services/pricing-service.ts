@@ -1,3 +1,5 @@
+import { findDestination } from "../../../packages/catalog/src/destinations.js";
+import { getPool, hasDatabase } from "../db/pool.js";
 import { evaluatePromo, getPromoCode } from "./promo-service.js";
 import { baseCurrency, type CurrencyCode } from "../../../packages/catalog/src/index.js";
 import { getStoreSettings } from "./settings-service.js";
@@ -10,6 +12,7 @@ export type OrderPricing = {
   discount: number;
   promoCode?: string;
   shipping: number;
+  delivery?: { min: number; max: number };
   tax: number;
   total: number;
   taxRate: number;
@@ -20,7 +23,11 @@ function roundMoney(amount: number) {
   return Math.round((amount + Number.EPSILON) * 100) / 100;
 }
 
-export function convertFromBaseCurrency(amount: number, currency: CurrencyCode, exchangeRates: Record<string, number>) {
+export function convertFromBaseCurrency(
+  amount: number,
+  currency: CurrencyCode,
+  exchangeRates: Record<string, number>,
+) {
   if (currency === baseCurrency) {
     return roundMoney(amount);
   }
@@ -33,12 +40,38 @@ function includedTaxAmount(grossAmount: number, taxRate: number) {
   return roundMoney(grossAmount - grossAmount / (1 + taxRate));
 }
 
-export async function calculateOrderPricing(subtotal: number, currency?: CurrencyCode, promoCode?: string): Promise<OrderPricing> {
+export async function calculateOrderPricing(
+  subtotal: number,
+  currency?: CurrencyCode,
+  promoCode?: string,
+  country?: string,
+): Promise<OrderPricing> {
   const settings = await getStoreSettings();
-  const selectedCurrency = currency ?? settings.defaultCurrency as CurrencyCode;
-  const shipping = convertFromBaseCurrency(settings.defaultShippingAmount, selectedCurrency, settings.exchangeRates);
+  const selectedCurrency = currency ?? (settings.defaultCurrency as CurrencyCode);
+  const code = country && findDestination(country)?.code;
+  const rate =
+    code && hasDatabase()
+      ? (
+          await getPool().query(
+            "select amount_cents,min_days,max_days from shipping_rates where country=$1",
+            [code],
+          )
+        ).rows[0]
+      : undefined;
+  const shipping = convertFromBaseCurrency(
+    rate ? rate.amount_cents / 100 : settings.defaultShippingAmount,
+    selectedCurrency,
+    settings.exchangeRates,
+  );
+  const delivery = rate ? { min: rate.min_days, max: rate.max_days } : undefined;
   const promo = promoCode ? await getPromoCode(promoCode) : undefined;
-  const promotion = promoCode ? evaluatePromo(promo, subtotal, convertFromBaseCurrency(promo?.minimumSubtotal ?? 0, selectedCurrency, settings.exchangeRates)) : { discount: 0 };
+  const promotion = promoCode
+    ? evaluatePromo(
+        promo,
+        subtotal,
+        convertFromBaseCurrency(promo?.minimumSubtotal ?? 0, selectedCurrency, settings.exchangeRates),
+      )
+    : { discount: 0 };
   const taxableAmount = roundMoney(subtotal - promotion.discount + shipping);
 
   if (settings.vatIncluded) {
@@ -46,6 +79,7 @@ export async function calculateOrderPricing(subtotal: number, currency?: Currenc
       currency: selectedCurrency,
       subtotal: roundMoney(subtotal),
       ...promotion,
+      ...(delivery ? { delivery } : {}),
       shipping,
       tax: includedTaxAmount(taxableAmount, settings.vatRate),
       total: roundMoney(taxableAmount),
@@ -60,6 +94,7 @@ export async function calculateOrderPricing(subtotal: number, currency?: Currenc
     currency: selectedCurrency,
     subtotal: roundMoney(subtotal),
     ...promotion,
+    ...(delivery ? { delivery } : {}),
     shipping,
     tax,
     total: roundMoney(taxableAmount + tax),

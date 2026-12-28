@@ -1,0 +1,35 @@
+name: Database backup and restore drill
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '28 4 * * *'
+permissions:
+  contents: read
+jobs:
+  drill:
+    if: github.ref == 'refs/heads/main' && vars.ENABLE_RESTORE_DRILL == 'true'
+    environment: backup-check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable
+        ports:
+          - 5432:5432
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: bash scripts/restore-drill.sh
+        env:
+          DATABASE_URL: ${{ secrets.BACKUP_READONLY_URL }}
+          BACKUP_BUCKET: ${{ vars.BACKUP_BUCKET }}
+          BACKUP_KMS_KEY: ${{ vars.BACKUP_KMS_KEY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_WRITER_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_WRITER_SECRET }}
+          AWS_DEFAULT_REGION: ${{ vars.BACKUP_REGION }}
+          PGUSER: postgres
+          PGHOST: 127.0.0.1
+          PGPASSWORD: disposable

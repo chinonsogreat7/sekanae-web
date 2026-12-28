@@ -6,6 +6,7 @@ import { calculateOrderPricing } from "../services/pricing-service.js";
 import { validateCart } from "../services/cart-service.js";
 
 const cartValidationSchema = z.object({
+  country:z.string().min(2).max(80).optional(),
   promoCode: z.string().trim().min(1).max(40).optional(),
   currency: z.enum(["USD", "GBP", "EUR", "NGN", "AED"]).optional(),
   items: z
@@ -29,7 +30,7 @@ export async function registerCartRoutes(app: FastifyInstance) {
   }, async (request) => {
     const payload = cartValidationSchema.parse(request.body);
     const cart = await validateCart(payload);
-    const pricing = await calculateOrderPricing(cart.subtotal, cart.currency, payload.promoCode);
+    const pricing = await calculateOrderPricing(cart.subtotal, cart.currency, payload.promoCode,payload.country);
     return ok({ ...cart, ...pricing });
   });
 

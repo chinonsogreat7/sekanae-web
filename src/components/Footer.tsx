@@ -1,11 +1,15 @@
 import { Camera, Mail, MapPin } from "lucide-react";
 import { FormEvent, useState } from "react";
-import { Link } from "react-router-dom";
+import {useCatalog} from "../context/CatalogContext";
+import { Link,useLocation } from "react-router-dom";
 import { getApiBaseUrl } from "../api/config";
 
 const apiBaseUrl = getApiBaseUrl();
 
 export function Footer() {
+  const {products}=useCatalog();
+  const {pathname}=useLocation();
+  const launch=!products.length&&["/","/shop","/collections"].includes(pathname);
   const [email, setEmail] = useState("");
   const [newsletterStatus, setNewsletterStatus] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -42,7 +46,7 @@ export function Footer() {
 
   return (
     <footer className="site-footer">
-      <section className="newsletter" aria-labelledby="newsletter-title">
+      {!launch&&<section className="newsletter" aria-labelledby="newsletter-title">
         <div>
           <h2 id="newsletter-title">Sign up for SEKANAE News</h2>
           <p>
@@ -64,7 +68,7 @@ export function Footer() {
           <button type="submit" disabled={isSubmitting}>{isSubmitting ? "Joining" : "Join"}</button>
           {newsletterStatus && <p className="newsletter-status" role="status">{newsletterStatus}</p>}
         </form>
-      </section>
+      </section>}
 
       <div className="footer-grid">
         <div>
@@ -76,13 +80,13 @@ export function Footer() {
             moments.
           </p>
         </div>
-        <div>
+        {products.length>0?<div>
           <h3>Shop</h3>
           <Link to="/shop">All Accessories</Link>
           <Link to="/shop?category=Jewelry">Jewelry</Link>
           <Link to="/shop?category=Handbags">Handbags</Link>
           <Link to="/collections">Collections</Link>
-        </div>
+        </div>:<div><h3>Collection</h3><Link to="/">Launch updates</Link></div>}
         <div>
           <h3>Discover</h3>
           <Link to="/lookbook">Lookbook</Link>

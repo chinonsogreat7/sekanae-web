@@ -1,0 +1,331 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createHash, generateKeyPairSync, randomBytes, sign, randomUUID } from "node:crypto";
+
+const database = process.env.SHOP_TEST_DATABASE_URL;
+test("launch, stock, fulfilment and reporting", { skip: !database }, async (t) => {
+  Object.assign(process.env, {
+    NODE_ENV: "test",
+    DATABASE_URL: database,
+    ADMIN_API_KEY: "shop-test-only-integration",
+    ADMIN_LOGIN_EMAIL: "owner@example.test",
+    ADMIN_PASSWORD: "local-integration-only",
+    ADMIN_MFA_KEY: "a".repeat(64),
+  });
+  delete process.env.RESEND_API_KEY;
+  delete process.env.ADMIN_PASSWORD_HASH;
+  delete process.env.SENTRY_DSN;
+  const { buildServer } = await import("../src/server.js");
+  const { getPool, closePool } = await import("../src/db/pool.js");
+  const { config } = await import("../src/config.js");
+  const { checkShop, deliverNotices } = await import("../src/services/notices.js");
+  const { reserveOrder } = await import("../src/services/reservations.js");
+  const { completeStripePaymentInDatabase } = await import("../src/repositories/payment-repository.js");
+  const { issueAdminSession } = await import("../src/auth/admin.js");
+  const { studioTransaction } = await import("../src/auth/studio-login.js");
+  const db = getPool(),
+    app = await buildServer();
+  const headers = { authorization: "Bearer " + process.env.ADMIN_API_KEY };
+  const browser = { "x-sekanae-client": "storefront", origin: "http://localhost:5173" };
+  const post = (url: string, payload: object, h: Record<string, string> = {}) =>
+    app.inject({ url: "/api/" + url, method: "POST", payload, headers: h });
+  const get = (url: string, h: Record<string, string> = {}) => app.inject({ url: "/api/" + url, headers: h });
+  const admin = (payload: object) => post("admin/operations", payload, headers);
+  const email = "shopper@example.test",
+    product = "p-001";
+  const items = [{ productId: product, color: "Ivory", quantity: 1 }];
+  const login = async (email: string) => {
+    const code = await post(
+      "customer/auth/request-code",
+      { purpose: "create", email, firstName: "Test", lastName: "Shopper" },
+      browser,
+    );
+    const verified = await post(
+      "customer/auth/verify-code",
+      { email, code: code.json().data.devCode },
+      browser,
+    );
+    return { ...browser, cookie: String(verified.headers["set-cookie"]).split(";")[0] };
+  };
+  try {
+    await t.test(
+      "intentional launch clears on publish, notifications are separate, conditional reads work",
+      async () => {
+        assert.equal((await app.inject({ url: "/ready" })).statusCode, 200);
+        await db.query("update products set active=false");
+        await checkShop();
+        await checkShop();
+        assert.equal((await db.query("select from shop_notices where topic='empty'")).rowCount, 1);
+        await db.query("insert into store_settings(key,value) values('studio_planned_hold','true')");
+        await checkShop();
+        const empty = await get("products");
+        assert.equal(empty.json().meta.planned, true);
+        assert.equal(
+          (await get("products", { "if-none-match": String(empty.headers.etag) })).statusCode,
+          304,
+        );
+        for (let i = 0; i < 2; i++) assert.equal((await post("availability", { email })).statusCode, 200);
+        assert.equal((await db.query("select from shop_notices")).rowCount, 1);
+        assert.equal(
+          (await db.query("select from newsletter_subscribers where email=$1", [email])).rowCount,
+          0,
+        );
+        await db.query("update products set active=true where id='p-001'");
+        assert.equal((await get("products")).json().meta.planned, false);
+        const mock = t.mock.method(globalThis, "fetch", async () => Response.json({ id: "local-only" }));
+        try {
+          config.RESEND_API_KEY = "mock";
+          await Promise.all([deliverNotices(), deliverNotices()]);
+          assert.equal(mock.mock.callCount(), 1);
+        } finally {
+          config.RESEND_API_KEY = undefined;
+          mock.mock.restore();
+        }
+      },
+    );
+    await t.test("delivery and colour inventory govern quotes, holds and settlement", async () => {
+      const state = await get("admin/operations", headers);
+      assert.equal(state.statusCode, 200, state.body);
+      const stock = state.json().data.stock[0];
+      const save = {
+        kind: "inventory",
+        id: product,
+        updated: stock.updated,
+        variants: { Ivory: 1, Black: 3, Espresso: 0 },
+        cost: 100,
+      };
+      const changed = await admin(save);
+      assert.equal(changed.statusCode, 200, changed.body);
+      assert.equal((await admin(save)).statusCode, 409);
+      assert.equal((await admin({ kind: "rate", id: "MT", amount: 12, min: 2, max: 5 })).statusCode, 200);
+      const cart = await post("cart/quote", { country: "Malta", currency: "EUR", items });
+      assert.equal(cart.json().data.shipping, 12);
+      assert.equal(
+        (await post("cart/quote", { currency: "EUR", items: [...items, ...items] })).json().data.canCheckout,
+        false,
+      );
+      assert.equal(
+        (await post("availability", { email, productId: product, color: "Ivory" })).statusCode,
+        409,
+      );
+      assert.equal(
+        (await post("availability", { email, productId: product, color: "Espresso" })).statusCode,
+        200,
+      );
+      assert.equal((await get("products")).json().data[0].variantStock.Ivory, 1);
+      const create = async () => {
+        const res = await post("orders", {
+          customer: { name: "Client", email },
+          items,
+          currency: "EUR",
+          shippingAddress: { country: "MT", city: "Valletta", line1: "Street" },
+          expectedTotal: 652,
+          checkoutKey: randomUUID(),
+        });
+        assert.equal(res.statusCode, 200, res.body);
+        return res.json().data.id as string;
+      };
+      const ids = await Promise.all([create(), create()]);
+      const attempts = await Promise.allSettled(ids.map((id) => reserveOrder(id, "first")));
+      assert.equal(attempts.filter((a) => a.status === "fulfilled").length, 1);
+      // Either request can win. Let the other shopper buy after the hold expires.
+      const winner = ids[attempts.findIndex((a) => a.status === "fulfilled")];
+      const buyer = ids[attempts.findIndex((a) => a.status === "rejected")];
+      assert.equal((await get("products")).json().data[0].variantStock.Ivory, 0);
+      await db.query("update inventory_holds set expires_at=now()-interval '1 second'");
+      assert.equal((await get("products")).json().data[0].variantStock.Ivory, 1);
+      await reserveOrder(buyer, "first");
+      const payment = {
+        orderId: buyer,
+        eventId: "test",
+        eventType: "test",
+        paymentReference: "mock",
+        amountTotal: 65200,
+        currency: "eur",
+      };
+      await assert.rejects(completeStripePaymentInDatabase({ ...payment, amountTotal: 0 }));
+      assert.equal((await get("admin/operations", headers)).json().data.issues.length, 1);
+      await completeStripePaymentInDatabase(payment);
+      await completeStripePaymentInDatabase(payment);
+      assert.equal((await get("admin/operations", headers)).json().data.issues.length, 0);
+      const remaining = await db.query("select order_id, expires_at <= now() as expired from inventory_holds");
+      assert.deepEqual(remaining.rows, [{ order_id: winner, expired: true }]);
+      await checkShop();
+      assert.equal((await db.query("select from inventory_holds")).rowCount, 0);
+      assert.equal((await get("products")).json().data[0].stock, 3);
+      const path = "/api/admin/orders/" + buyer;
+      for (const status of ["processing", "fulfilled"]) {
+        const revision = (await app.inject({ url: path, headers })).json().data.revision;
+        const res = await app.inject({
+          url: path,
+          headers,
+          method: "PATCH",
+          payload: {
+            status,
+            revision,
+            ...(status === "fulfilled" ? { carrier: "Postal", tracking: "12345" } : {}),
+          },
+        });
+        assert.equal(res.statusCode, 200, res.body);
+      }
+      assert.equal((await db.query("select from shop_notices where topic like 'shipment:%'")).rowCount, 1);
+    });
+    await t.test("only purchasers see their shipments and submit moderated reviews and returns", async () => {
+      const customer = await login(email),
+        other = await login("another@example.test");
+      const entry = (await get("customer/returns", customer)).json().data[0];
+      assert.equal(entry.tracking, "12345");
+      assert.equal((await get("customer/returns", other)).json().data.length, 0);
+      const request = { item: entry.id, reason: "Not the right size" };
+      const review = { product, stars: 4, body: "Beautiful piece" };
+      for (const [path, body] of [
+        ["returns", request],
+        ["reviews", review],
+      ] as const) {
+        assert.equal((await post("customer/" + path, body, other)).statusCode, 409);
+        assert.equal((await post("customer/" + path, body, customer)).statusCode, 200);
+        assert.equal((await post("customer/" + path, body, customer)).statusCode, 409);
+      }
+      assert.equal((await get("reviews/" + product)).json().data.length, 0);
+      const panel = (await get("admin/operations", headers)).json().data;
+      assert.equal(
+        (await admin({ kind: "review", id: panel.reviews[0].id, status: "approved" })).statusCode,
+        200,
+      );
+      assert.equal((await admin({ kind: "return", id: entry.id, status: "approved" })).statusCode, 200);
+      const reviews = await get("reviews/" + product);
+      assert.equal(reviews.json().data[0].stars, 4);
+      assert.ok(!reviews.body.includes(email));
+      await post("views", { product });
+      assert.equal((await get("admin/insights", customer)).statusCode, 401);
+      const report = (await get("admin/insights", headers)).json().data;
+      assert.equal(report.summary.launches, 1);
+      assert.equal(report.summary.converted, 1);
+      assert.equal(report.summary.attempts, 2);
+      assert.equal(report.interest[0].views, "1");
+      assert.equal(report.markets[0].currency, "EUR");
+      assert.equal(Number(report.products[0].profit), 442.37);
+    });
+    await t.test("passkey enrollment needs MFA and consumes even failed challenges", async () => {
+      const keys = "admin/security/passkeys";
+      assert.equal((await get(keys, headers)).statusCode, 403);
+      const email = process.env.ADMIN_LOGIN_EMAIL!;
+      await db.query("insert into studio_accounts(email,role,mfa_secret) values($1,'owner','fixture')", [
+        email,
+      ]);
+      const actor = async (verified: boolean) => {
+        const session = await studioTransaction((c) => issueAdminSession(email, verified, c));
+        return { ...browser, cookie: "sekanae_admin=" + session.token };
+      };
+      const authenticated = await actor(true);
+      const opts = await post(keys + "/options", {}, authenticated);
+      assert.equal(opts.statusCode, 200, opts.body);
+      const { id, options } = opts.json().data;
+      assert.equal(options.authenticatorSelection.userVerification, "required");
+      const bad = { id, response: { id: "invalid" }, label: "Test" };
+      assert.equal((await post(keys, bad, await actor(true))).statusCode, 400);
+      assert.equal((await db.query("select from studio_key_challenges")).rowCount, 1);
+      assert.equal((await post(keys, bad, authenticated)).statusCode, 400);
+      assert.equal((await db.query("select from studio_key_challenges")).rowCount, 0);
+      assert.equal((await get(keys, authenticated)).json().data.length, 0);
+    });
+    await t.test("a synthetic local authenticator registers, signs in once and can be removed", async () => {
+      const { isoCBOR } = await import("@simplewebauthn/server/helpers");
+      const email = process.env.ADMIN_LOGIN_EMAIL!;
+      const session = await studioTransaction((c) => issueAdminSession(email, true, c));
+      const actor = { ...browser, cookie: "sekanae_admin=" + session.token };
+      const keys = "admin/security/passkeys";
+      const enroll = (await post(keys + "/options", {}, actor)).json().data;
+      const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+      const jwk = publicKey.export({ format: "jwk" });
+      const hash = (data: Buffer | string) => createHash("sha256").update(data).digest();
+      const b64 = (data: Uint8Array) => Buffer.from(data).toString("base64url");
+      const credential = randomBytes(32);
+      const rp = hash(enroll.options.rp.id);
+      const clientData = (type: string, challenge: string) =>
+        Buffer.from(JSON.stringify({ type, challenge, origin: browser.origin }));
+      const cose = isoCBOR.encode(
+        new Map<number, number | Uint8Array>([
+          [1, 2],
+          [3, -7],
+          [-1, 1],
+          [-2, Buffer.from(jwk.x!, "base64url")],
+          [-3, Buffer.from(jwk.y!, "base64url")],
+        ]),
+      );
+      const data = Buffer.concat([
+        rp,
+        Buffer.from([0x45, 0, 0, 0, 0]),
+        Buffer.alloc(16),
+        Buffer.from([0, 32]),
+        credential,
+        cose,
+      ]);
+      const attestation = isoCBOR.encode(
+        new Map<string, Parameters<typeof isoCBOR.encode>[0]>([
+          ["fmt", "none"],
+          ["attStmt", new Map()],
+          ["authData", data],
+        ]),
+      );
+      const common = {
+        id: b64(credential),
+        rawId: b64(credential),
+        type: "public-key",
+        clientExtensionResults: {},
+      };
+      const enrolled = await post(
+        keys,
+        {
+          id: enroll.id,
+          label: "Local fixture",
+          response: {
+            ...common,
+            response: {
+              clientDataJSON: b64(clientData("webauthn.create", enroll.options.challenge)),
+              attestationObject: b64(attestation),
+            },
+          },
+        },
+        actor,
+      );
+      assert.equal(enrolled.statusCode, 200, enrolled.body);
+      const login = await post(
+        "admin/passkey/options",
+        { email, password: process.env.ADMIN_PASSWORD },
+        browser,
+      );
+      assert.equal(login.statusCode, 200, login.body);
+      const challenge = login.json().data;
+      const client = clientData("webauthn.get", challenge.options.challenge);
+      const authData = Buffer.concat([rp, Buffer.from([5, 0, 0, 0, 1])]);
+      const signature = sign("sha256", Buffer.concat([authData, hash(client)]), privateKey);
+      const verify = () =>
+        post(
+          "admin/passkey/verify",
+          {
+            id: challenge.id,
+            response: {
+              ...common,
+              response: {
+                clientDataJSON: b64(client),
+                authenticatorData: b64(authData),
+                signature: b64(signature),
+                userHandle: enroll.options.user.id,
+              },
+            },
+          },
+          browser,
+        );
+      const verified = await verify();
+      assert.equal(verified.statusCode, 200, verified.body);
+      assert.equal(verified.cookies[0].httpOnly, true);
+      assert.equal((await verify()).statusCode, 401);
+      assert.equal((await post(keys + "/remove", { id: common.id }, actor)).statusCode, 200);
+      assert.equal((await get(keys, actor)).json().data.length, 0);
+    });
+  } finally {
+    await app.close();
+    await closePool();
+  }
+});

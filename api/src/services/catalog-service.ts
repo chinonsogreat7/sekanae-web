@@ -22,6 +22,7 @@ export type ProductFilters = {
 };
 
 export type ProductListMeta = {
+  planned?: boolean;
   total: number;
   limit: number;
   offset: number;

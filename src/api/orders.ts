@@ -116,6 +116,7 @@ export async function confirmCheckoutSession(sessionId: string) {
 }
 
 export type CartQuote = {
+  delivery?:{min:number;max:number};
   currency: CurrencyCode;
   subtotal: number;
   discount: number;
@@ -129,7 +130,7 @@ export type CartQuote = {
   items: Array<CheckoutOrderItem & { name: string; unitPrice: number; lineTotal: number; isAvailable: boolean; message?: string }>;
 };
 
-export async function getCartQuote(input: { currency: CurrencyCode; promoCode?: string; items: CheckoutOrderItem[] }): Promise<CartQuote> {
+export async function getCartQuote(input: { country?:string; currency: CurrencyCode; promoCode?: string; items: CheckoutOrderItem[] }): Promise<CartQuote> {
   const response = await fetch(`${apiBaseUrl}/api/cart/quote`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

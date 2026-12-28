@@ -20,7 +20,7 @@ export function QuickView({ product, color, onClose }: QuickViewProps) {
     return null;
   }
 
-  const available = product.stock > 0 && (product.colors.length ? product.colors.includes(color) : color === "Default");
+  const available = (product.variantStock?.[color]??product.stock)>0 && (product.colors.length ? product.colors.includes(color) : color === "Default");
   return createPortal(
     <div ref={dialogRef} className="modal-backdrop" role="dialog" aria-modal="true" aria-label={`${product.name} quick view`}>
       <div className="quick-view-frame">

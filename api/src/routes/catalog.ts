@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { ok } from "../http.js";
@@ -18,6 +19,14 @@ const productQuerySchema = z.object({
 });
 
 export async function registerCatalogRoutes(app: FastifyInstance) {
+  app.addHook("onSend",async(request,reply,payload)=>{
+    if(reply.statusCode===200&&typeof payload==="string"&&/^\/api\/(products|collections)/.test(request.routeOptions.url??"")){
+      const etag='"'+createHash("sha256").update(payload).digest("hex")+'"';
+      reply.header("ETag",etag).header("Cache-Control","public, max-age=0, must-revalidate");
+      if(request.headers["if-none-match"]===etag){reply.code(304);return null}
+    }
+    return payload;
+  });
   app.get("/market-settings", {
     schema: {
       tags: ["Catalog"],

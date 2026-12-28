@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { hasDatabase } from "../db/pool.js";
 import {
   createOrderInDatabase,
+  getHeldCheckout,
   getOrderByIdFromDatabase,
   getOrderForCustomerFromDatabase,
   listOrdersFromDatabase,
@@ -44,6 +45,7 @@ export type CreateOrderRequest = {
 
 export type CreateOrderInput = {
   checkoutKey?: string;
+  checkoutRequestHash?: string;
   checkoutFingerprint?: string;
   customer: CustomerInput;
   shippingAddress: AddressInput;
@@ -124,6 +126,16 @@ export async function createOrder(request: CreateOrderRequest): Promise<Order> {
     throw new OrderServiceError("DATABASE_REQUIRED", "Order APIs require DATABASE_URL because orders must be persisted.", 503);
   }
 
+  // An exact retry already owns its units. The public cart quote must keep
+  // subtracting these holds for every other shopper, including other tabs.
+  const checkoutRequestHash = request.checkoutKey
+    ? createHash("sha256").update(JSON.stringify(request)).digest("hex")
+    : undefined;
+  if (request.checkoutKey && checkoutRequestHash) {
+    const held = await getHeldCheckout(request.checkoutKey, request.customer.email, checkoutRequestHash);
+    if (held) return held;
+  }
+
   const cart = await validateCart({ items: request.items, currency: request.currency });
 
   if (!cart.canCheckout) {
@@ -135,7 +147,7 @@ export async function createOrder(request: CreateOrderRequest): Promise<Order> {
     );
   }
 
-  const pricing = await calculateOrderPricing(cart.subtotal, cart.currency, request.promoCode);
+  const pricing = await calculateOrderPricing(cart.subtotal, cart.currency, request.promoCode,request.shippingAddress.country);
 
   if (request.expectedTotal !== undefined && Math.round(request.expectedTotal * 100) !== Math.round(pricing.total * 100)) {
     throw new OrderServiceError("PRICE_CHANGED", "Your total has changed. Please review the updated summary and try again.", 409);
@@ -145,6 +157,7 @@ export async function createOrder(request: CreateOrderRequest): Promise<Order> {
   // delivery details and the server's reviewed prices, including any promo.
   const result = await createOrderInDatabase({
     checkoutKey: request.checkoutKey,
+    checkoutRequestHash,
     checkoutFingerprint: request.checkoutKey
       ? createHash("sha256").update(JSON.stringify({ request, pricing })).digest("hex")
       : undefined,

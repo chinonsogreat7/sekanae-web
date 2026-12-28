@@ -20,7 +20,9 @@ type ProductRow = {
   is_new: boolean;
   is_bridal_preview: boolean;
   status: "draft" | "published";
+  variants?:Record<string,number>;
   stock: number;
+  stock_version?: string;
   images: string[];
   product_colors: string[];
   product_occasions: string[];
@@ -57,6 +59,8 @@ function mapProduct(row: ProductRow): Product {
     rating: Number(row.rating),
     reviews: row.reviews,
     stock: row.stock,
+    stockVersion: row.stock_version,
+    variantStock:row.variants??undefined,
     tags: row.product_tags.length ? row.product_tags : undefined,
     isNew: row.is_new || undefined,
     isBridalPreview: row.is_bridal_preview || undefined,
@@ -184,8 +188,8 @@ export async function listProductsFromDatabase(filters: ProductFilters): Promise
   const limit = filters.limit ?? 24;
   const offset = filters.offset ?? 0;
 
-  const countResult = await pool.query<{ total: string }>(
-    `select count(*)::text as total from products p where ${whereSql}`,
+  const countResult = await pool.query<{ total: string; planned:boolean }>(
+    `select count(*)::text as total, exists(select 1 from store_settings where key='studio_planned_hold') as planned from products p where ${whereSql}`,
     values,
   );
 
@@ -193,7 +197,7 @@ export async function listProductsFromDatabase(filters: ProductFilters): Promise
     `
       select
         p.*,
-        coalesce(i.quantity, 0) as stock,
+        i.variants,coalesce(i.quantity, 0) as stock,
         coalesce(
           (select array_agg(pi.url order by pi.sort_order) from product_images pi where pi.product_id = p.id),
           '{}'::text[]
@@ -211,7 +215,7 @@ export async function listProductsFromDatabase(filters: ProductFilters): Promise
           '{}'::text[]
         ) as product_tags
       from products p
-      left join inventory i on i.product_id = p.id
+      left join available_inventory i on i.product_id = p.id
       where ${whereSql}
       order by ${sortSql(filters.sort)}
       limit $${values.length + 1}
@@ -225,6 +229,7 @@ export async function listProductsFromDatabase(filters: ProductFilters): Promise
   return {
     items: productResult.rows.map(mapProduct),
     meta: {
+      planned: countResult.rows[0].planned,
       total: Number(countResult.rows[0]?.total ?? 0),
       limit,
       offset,
@@ -239,13 +244,13 @@ export async function getProductBySlugFromDatabase(slug: string): Promise<Produc
     `
       select
         p.*,
-        coalesce(i.quantity, 0) as stock,
+        i.variants,coalesce(i.quantity, 0) as stock,
         coalesce((select array_agg(pi.url order by pi.sort_order) from product_images pi where pi.product_id = p.id), '{}'::text[]) as images,
         coalesce((select array_agg(pc.color order by pc.sort_order) from product_colors pc where pc.product_id = p.id), '{}'::text[]) as product_colors,
         coalesce((select array_agg(po.occasion order by po.sort_order) from product_occasions po where po.product_id = p.id), '{}'::text[]) as product_occasions,
         coalesce((select array_agg(pt.tag order by pt.sort_order) from product_tags pt where pt.product_id = p.id), '{}'::text[]) as product_tags
       from products p
-      left join inventory i on i.product_id = p.id
+      left join available_inventory i on i.product_id = p.id
       where p.active = true and p.status = 'published' and p.slug = $1
       limit 1
     `,
@@ -262,13 +267,14 @@ export async function getProductByIdFromDatabase(id: string, options: { includeD
     `
       select
         p.*,
-        coalesce(i.quantity, 0) as stock,
+        ${options.includeDrafts ? "i.updated_at::text as stock_version," : ""}
+        i.variants,coalesce(i.quantity, 0) as stock,
         coalesce((select array_agg(pi.url order by pi.sort_order) from product_images pi where pi.product_id = p.id), '{}'::text[]) as images,
         coalesce((select array_agg(pc.color order by pc.sort_order) from product_colors pc where pc.product_id = p.id), '{}'::text[]) as product_colors,
         coalesce((select array_agg(po.occasion order by po.sort_order) from product_occasions po where po.product_id = p.id), '{}'::text[]) as product_occasions,
         coalesce((select array_agg(pt.tag order by pt.sort_order) from product_tags pt where pt.product_id = p.id), '{}'::text[]) as product_tags
       from products p
-      left join inventory i on i.product_id = p.id
+      left join ${options.includeDrafts ? "inventory":"available_inventory"} i on i.product_id = p.id
       where p.active = true ${statusSql} and p.id = $1
       limit 1
     `,
@@ -284,7 +290,8 @@ export async function listAdminProductsFromDatabase(archived = false): Promise<P
     `
       select
         p.*,
-        coalesce(i.quantity, 0) as stock,
+        i.updated_at::text as stock_version,
+        i.variants,coalesce(i.quantity, 0) as stock,
         coalesce((select array_agg(pi.url order by pi.sort_order) from product_images pi where pi.product_id = p.id), '{}'::text[]) as images,
         coalesce((select array_agg(pc.color order by pc.sort_order) from product_colors pc where pc.product_id = p.id), '{}'::text[]) as product_colors,
         coalesce((select array_agg(po.occasion order by po.sort_order) from product_occasions po where po.product_id = p.id), '{}'::text[]) as product_occasions,

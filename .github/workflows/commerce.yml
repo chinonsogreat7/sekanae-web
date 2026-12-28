@@ -37,7 +37,8 @@ jobs:
           export DATABASE_URL=postgresql://postgres:disposable@127.0.0.1/fixtures
           npm run db:migrate
           npm run db:seed
-          for db in archive restore csv admin_workflows promo checkout sessions studio; do
+          bash scripts/restore-drill.sh
+          for db in archive restore csv admin_workflows promo checkout sessions studio shop; do
             createdb --template fixtures "$db"
             export "${db^^}_TEST_DATABASE_URL=postgresql://postgres:disposable@127.0.0.1/$db"
           done

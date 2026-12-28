@@ -30,7 +30,7 @@ function authError(error: CustomerAuthServiceError) {
   };
 }
 
-async function customerEmailFromRequest(request: FastifyRequest) {
+export async function customerEmailFromRequest(request: FastifyRequest) {
   const session = await getCustomerSession(tokenFromRequest(request));
   return session.customer.email;
 }

@@ -42,6 +42,11 @@ export function rememberOrder(orderId: string, cart: CartItem[]) {
   if (attempt) saveAttempt({ ...attempt, orderId, cart });
 }
 
+export function resumableOrder(cart: CartItem[]) {
+  const attempt=readAttempt();
+  return attempt?.orderId&&JSON.stringify(attempt.cart)===JSON.stringify(cart)?attempt.orderId:undefined;
+}
+
 export function finishAttempt(orderId: string, cart: CartItem[]) {
   const attempt = readAttempt();
   if (!attempt || attempt.orderId !== orderId) return false;

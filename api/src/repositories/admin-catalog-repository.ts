@@ -1,4 +1,5 @@
 import type { Collection, Product } from "../../../packages/catalog/src/index.js";
+import type { PoolClient } from "pg";
 import { getPool } from "../db/pool.js";
 import {
   getProductByIdFromDatabase,
@@ -48,6 +49,20 @@ function mapCategory(row: CategoryRow): ProductCategoryRecord {
     image: row.image_url ?? undefined,
     sortOrder: row.sort_order,
   };
+}
+
+// Compare against the version read when Studio opened the editor. Preserve
+// PostgreSQL's full timestamp precision instead of round-tripping through Date.
+async function writeStock(db: Pick<PoolClient, "query">, id: string, quantity: number, stockVersion?: string) {
+  const saved = await db.query(
+    `insert into inventory (product_id, quantity) values ($1, $2)
+     on conflict (product_id) do update set quantity = excluded.quantity, updated_at = clock_timestamp()
+     where inventory.updated_at::text = $3`,
+    [id, quantity, stockVersion],
+  );
+  if (!saved.rowCount) {
+    throw Object.assign(new Error("Stock has changed. Refresh the product and review the latest quantity before saving."), { statusCode: 409 });
+  }
 }
 
 export async function upsertProductInDatabase(product: ProductWrite, options: { createOnly?: boolean } = {}): Promise<Product> {
@@ -192,16 +207,7 @@ export async function upsertProductInDatabase(product: ProductWrite, options: { 
       );
     }
 
-    await client.query(
-      `
-        insert into inventory (product_id, quantity)
-        values ($1, $2)
-        on conflict (product_id) do update set
-          quantity = excluded.quantity,
-          updated_at = now()
-      `,
-      [product.id, product.stock],
-    );
+    await writeStock(client, product.id, product.stock, product.stockVersion);
 
     await client.query("commit");
   } catch (error) {
@@ -243,7 +249,7 @@ export async function restoreCollectionInDatabase(collectionId: string): Promise
   return Boolean(result.rowCount);
 }
 
-export async function updateInventoryInDatabase(productId: string, quantity: number): Promise<Product | undefined> {
+export async function updateInventoryInDatabase(productId: string, quantity: number, stockVersion?: string): Promise<Product | undefined> {
   const pool = getPool();
   const existsResult = await pool.query<{ id: string }>(
     "select id from products where id = $1 and active = true limit 1",
@@ -254,16 +260,7 @@ export async function updateInventoryInDatabase(productId: string, quantity: num
     return undefined;
   }
 
-  await pool.query(
-    `
-      insert into inventory (product_id, quantity)
-      values ($1, $2)
-      on conflict (product_id) do update set
-        quantity = excluded.quantity,
-        updated_at = now()
-    `,
-    [productId, quantity],
-  );
+  await writeStock(pool, productId, quantity, stockVersion);
 
   return getProductByIdFromDatabase(productId, { includeDrafts: true });
 }

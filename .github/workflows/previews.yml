@@ -1,0 +1,20 @@
+name: Refresh product previews
+on:
+  schedule:
+    - cron: '32 */3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/main' && vars.ENABLE_PREVIEW_REFRESH == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: node scripts/refresh-previews.mjs
+        env:
+          API_PUBLIC_URL: ${{ vars.API_PUBLIC_URL }}
+          STATIC_DEPLOY_HOOK: ${{ secrets.STATIC_DEPLOY_HOOK }}

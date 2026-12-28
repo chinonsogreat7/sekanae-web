@@ -27,7 +27,11 @@ const envSchema = z.object({
   ADMIN_MFA_KEY: z.string().regex(/^[a-fA-F0-9]{64}$/).optional(),
   ADMIN_API_KEY: z.string().min(16).optional(),
   DATABASE_URL: z.string().url().optional(),
+  SENTRY_DSN: z.string().url().optional(),
   RESEND_API_KEY: z.string().min(1).optional(),
+  DEPLOYMENT_STAGE: z.string().optional(),
+  STAGING_AUTH_EMAIL: z.string().trim().email().toLowerCase().optional(),
+  STAGING_AUTH_RESEND_API_KEY: z.string().min(1).optional(),
   EMAIL_FROM: z.string().default("Sekanae <orders@sekanae.co>"),
   ADMIN_EMAIL: z.string().email().optional(),
   ADMIN_LOGIN_EMAIL: z.string().email().optional(),
@@ -54,3 +58,16 @@ const envSchema = z.object({
 });
 
 export const config = envSchema.parse(rawEnv);
+if (config.DEPLOYMENT_STAGE === "staging") {
+  if (
+    config.NODE_ENV !== "production" ||
+    (config.STRIPE_SECRET_KEY && !config.STRIPE_SECRET_KEY.startsWith("sk_test_")) ||
+    config.RESEND_API_KEY ||
+    ["sekanae.co", "www.sekanae.co"].includes(new URL(config.WEB_ORIGIN).hostname)
+  ) {
+    throw new Error("Staging requires production mode, test Stripe credentials, no general email key and a separate web origin.");
+  }
+  if (!config.STAGING_AUTH_EMAIL || !config.STAGING_AUTH_RESEND_API_KEY) {
+    throw new Error("Set STAGING_AUTH_EMAIL and STAGING_AUTH_RESEND_API_KEY for the staging tester.");
+  }
+}

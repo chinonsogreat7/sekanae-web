@@ -5,7 +5,8 @@ import { Link, useLocation } from "react-router-dom";
 import { currencies, type CurrencyCode } from "../data/catalog";
 import { useStore } from "../context/store-context";
 
-const navItems = [
+import { useCatalog } from "../context/CatalogContext";
+const allNavItems = [
   { label: "Shop", path: "/shop" },
   { label: "Collections", path: "/collections" },
   { label: "Gifting", path: "/shop?gifts=1" },
@@ -13,6 +14,9 @@ const navItems = [
 ];
 
 export function Header() {
+  const {products,loading,error}=useCatalog();
+  const preview=!products.length && !loading && !error;
+  const navItems=preview ? [{label:"Previews",path:"/collections"},{label:"Lookbook",path:"/lookbook"},{label:"Client Care",path:"/client-care"}] : allNavItems;
   const [isOpen, setIsOpen] = useState(false);
   const drawerRef = useDialogFocus(isOpen, () => setIsOpen(false));
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
@@ -110,9 +114,9 @@ export function Header() {
           </div>
 
           <div className="nav-actions">
-            <Link className="icon-button search-link" to="/shop?search=1" aria-label="Search">
+            {!preview && <Link className="icon-button search-link" to="/shop?search=1" aria-label="Search">
               <Search size={18} />
-            </Link>
+            </Link>}
             <label className="currency-picker">
               <select aria-label={`Select currency, ${currency}`} value={currency} onChange={event => setCurrency(event.target.value as CurrencyCode)}>
                 {Object.entries(currencies).map(([code, meta]) => (
@@ -251,7 +255,7 @@ export function Header() {
               </button>
             </div>
             <div className="drawer-links">
-              <Link to="/shop?search=1" onClick={() => setIsOpen(false)}>Search</Link>
+              {!preview && <Link to="/shop?search=1" onClick={() => setIsOpen(false)}>Search</Link>}
               {navItems.map((item) => (
                 <Link key={item.label} to={item.path} onClick={() => setIsOpen(false)}>
                   {item.label}

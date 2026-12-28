@@ -20,8 +20,10 @@ const idParamSchema = z.object({
 const orderUpdateSchema = z.object({
   revision: z.number().int().positive(),
   status: z.enum(["processing", "fulfilled"]).optional(),
+  carrier:z.string().trim().min(1).max(80).optional(),
+  tracking:z.string().trim().min(1).max(120).optional(),
   adminNotes: z.string().max(1000).optional(),
-}).strict().refine(p => p.status !== undefined || p.adminNotes !== undefined);
+}).strict().refine(p=>(!p.carrier&&!p.tracking)||(p.status==="fulfilled"&&!!p.carrier&&!!p.tracking)).refine(p => p.status !== undefined || p.adminNotes !== undefined);
 
 export async function registerAdminOrderRoutes(app: FastifyInstance) {
   app.addHook("preValidation", requireAdmin);

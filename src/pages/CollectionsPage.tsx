@@ -1,3 +1,5 @@
+import { LaunchPage } from "../components/LaunchPage";
+import { useCatalog } from "../context/CatalogContext";
 import { ProductImage } from "../components/ProductImage";
 import { Link } from "react-router-dom";
 import { PageMeta } from "../components/PageMeta";
@@ -6,6 +8,8 @@ import { useCollections } from "../hooks/useCollections";
 
 export function CollectionsPage() {
   const { collections, loading, error, retry } = useCollections();
+  const {products}=useCatalog();
+  if(!products.length) return <LaunchPage path="/collections" />;
   return (
     <div className="page">
       <PageMeta path="/collections" />
