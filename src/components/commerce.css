@@ -141,6 +141,9 @@
   font-size: 16px;
 }
 .notice-signup a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   text-decoration: underline;
 }
 @media (max-width: 760px) {
@@ -158,6 +161,11 @@
 }
 
 .launch-intro { font-size: clamp(1.05rem,1.35vw,1.25rem); max-width: 38ch; }
+#collection-preview { scroll-margin-top: 7rem; margin-bottom: 1.25rem; }
+#collection-preview + .collection-grid a { display: inline-flex; align-items: center; min-height: 44px; }
+@media (pointer: coarse) {
+  .notice-signup a { min-height: 44px; }
+}
 .launch-links { display: flex; flex-wrap: wrap; gap: .65rem 1.5rem; align-items: center; }
 .launch-links a { display: inline-flex; align-items: center; min-height: 44px; }
 .launch-spread .notice-signup { border-block: 1px solid #d7c8b8; padding-block: 1.4rem; }

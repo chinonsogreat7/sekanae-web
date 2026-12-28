@@ -16,6 +16,7 @@ test("checkout retries keep one order, payment session and stock movement", { sk
   const { registerPaymentRoutes } = await import("../src/routes/payments.js");
   const { registerStripeWebhookRoutes } = await import("../src/routes/stripe-webhook.js");
   const { registerAdminCatalogRoutes } = await import("../src/routes/admin-catalog.js");
+  const { registerAdminOrderRoutes } = await import("../src/routes/admin-orders.js");
   const { registerCommerce } = await import("../src/routes/commerce.js");
   const { registerErrorHandler } = await import("../src/http.js");
   const { config } = await import("../src/config.js");
@@ -34,6 +35,7 @@ test("checkout retries keep one order, payment session and stock movement", { sk
   await app.register(registerPaymentRoutes);
   await app.register(registerStripeWebhookRoutes);
   await app.register(registerAdminCatalogRoutes, { prefix: "/api" });
+  await app.register(registerAdminOrderRoutes, { prefix: "/api" });
   await app.register(registerCommerce, { prefix: "/api" });
   const admin = (method: "GET" | "POST" | "PATCH", route: string, body?: object) =>
     app.inject({
@@ -132,7 +134,7 @@ test("checkout retries keep one order, payment session and stock movement", { sk
       try {
         await gate.query("begin");
         await gate.query("select from orders where id=$1 for no key update", [order.id]);
-        confirmations = Promise.all([confirm(), deliver("checkout.session.completed", session)]);
+        confirmations = Promise.all([confirm(), deliver("checkout.session.completed", session, secret, "evt_Confirmed")]);
         const until = Date.now() + 5000;
         while (waiting < 2 && Date.now() < until) {
           const locks = await pool.query(
@@ -162,13 +164,60 @@ test("checkout retries keep one order, payment session and stock movement", { sk
       assert.equal(receipt.json().data.id, order.id);
     }
     assert.equal((await getCustomerCartFromDatabase(email))?.items.length, 0);
-    await t.test("order and paid emails are delivered once per recipient and gift details reach Studio", async () => {
+    await t.test("order and paid emails are submitted once per recipient and gift details reach Studio", async () => {
       const events=await pool.query("select template,status from email_events where order_id=$1 order by template",[order.id]);
       assert.deepEqual(events.rows,["admin_order_created","admin_order_paid","customer_order_received","customer_payment_confirmed"].map(template=>({template,status:"sent"})));
       assert.equal(mail.filter(m=>m.to===email).length,2);
       assert.equal(mail.filter(m=>m.to===config.ADMIN_EMAIL).length,2);
       assert.ok(mail.some(m=>m.to===email && m.text.includes("Your payment is confirmed.")));
       assert.equal((await pool.query("select notes from orders where id=$1",[order.id])).rows[0].notes,payload.notes);
+    });
+    await t.test("owner evidence separates browser returns, Stripe events and provider acceptance", async () => {
+      const route = "orders/" + order.id;
+      assert.equal((await app.inject({ url: "/api/admin/" + route })).statusCode, 401);
+      const result = await admin("GET", route);
+      assert.equal(result.statusCode, 200, result.body);
+      const evidence = result.json().data.evidence;
+      assert.equal(evidence.browserReturn, true);
+      assert.deepEqual(evidence.webhooks.map((w: {id:string}) => w.id), ["evt_Confirmed"]);
+      assert.equal(evidence.webhooks[0].type, "checkout.session.completed");
+      assert.equal(evidence.confirmations.length, 1);
+      assert.equal(evidence.confirmations[0].status, "sent");
+      assert.equal(evidence.confirmations[0].providerIdPresent, true);
+      assert.ok(!JSON.stringify(evidence).includes(email));
+      assert.ok(!JSON.stringify(evidence).includes(session.id));
+      assert.equal(mail.length, 4);
+    });
+    await t.test("an extra charge, browser return and failed mail cannot verify the original webhook or receipt", async () => {
+      const testId = randomUUID();
+      await pool.query(`insert into orders(id,customer_email,customer_name,currency,subtotal_cents,total_cents,
+        status,payment_status,shipping_address,payment_provider)
+        values($1,'sample@example.test','Sample','EUR',1000,1000,'paid','paid',$2,'stripe')`,
+        [testId, JSON.stringify(payload.shippingAddress)]);
+      await pool.query(`insert into payment_events(id,order_id,event_type,extra_payment_reference) values
+        ('checkout-session:cs_test_private',$1,'checkout.session.success_return',null),
+        ('evt_Extra',$1,'checkout.session.completed','pi_extra'),
+        ('evt_Unrelated',$1,'checkout.session.expired',null)`, [testId]);
+      await pool.query(`insert into email_events(id,order_id,recipient,subject,template,status,error_message,provider_message_id)
+        values($1,$2,'Sample@example.test','Example','customer_payment_confirmed','failed','private failure',null),
+              ($3,$2,'other@example.test','Example','customer_payment_confirmed','sent',null,'private-message')`,
+        [randomUUID(), testId, randomUUID()]);
+      const evidence = (await admin("GET", "orders/" + testId)).json().data.evidence;
+      assert.deepEqual(evidence.webhooks, []);
+      assert.equal(evidence.browserReturn, true);
+      assert.equal(evidence.confirmations.length, 1);
+      assert.equal(evidence.confirmations[0].status, "failed");
+      assert.equal(evidence.confirmations[0].providerIdPresent, false);
+      assert.doesNotMatch(JSON.stringify(evidence), /private|example\.test|evt_/);
+    });
+    await t.test("an asynchronous Stripe event is distinguishable and does not resend confirmation", async () => {
+      const type = "checkout.session.async_payment_succeeded";
+      const event = await deliver(type, session, secret, "evt_Async");
+      assert.equal(event.statusCode, 200, event.body);
+      const evidence = (await admin("GET", "orders/" + order.id)).json().data.evidence;
+      assert.ok(evidence.webhooks.some((w: {id: string; type: string}) => w.id === "evt_Async" && w.type === type));
+      assert.equal(evidence.confirmations.length, 1);
+      assert.equal(mail.length, 4);
     });
     await replaceCustomerCartInDatabase(email, "EUR", [{ ...payload.items[0], giftWrap: false, color: "Espresso" }]);
     const { trackCheckoutSession } = await import("../src/repositories/payment-repository.js");

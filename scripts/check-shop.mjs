@@ -1,4 +1,8 @@
 import { performance } from "node:perf_hooks";
+import { readFileSync } from "node:fs";
+const policy = readFileSync(new URL("../render.yaml", import.meta.url), "utf8")
+  .match(/name: Content-Security-Policy\s+value: "([^"]+)"/)?.[1];
+if (!policy) throw Error("Missing storefront security policy in render.yaml");
 const web = process.env.WEB_ORIGIN || "https://sekanae.co";
 const api = process.env.API_PUBLIC_URL || "https://sekanae-api.onrender.com";
 let failed = false;
@@ -36,12 +40,16 @@ for (const [url, valid] of [
 ]) {
   const start = performance.now();
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(40000) });
+    const response = await fetch(url, { signal: AbortSignal.timeout(40000), redirect: "error" });
     const body = response.headers.get("content-type")?.includes("application/json")
       ? await response.json()
       : await response.text();
     const ms = Math.round(performance.now() - start);
     console.log(url, response.status, ms + " ms");
+    if (typeof body === "string" && response.headers.get("content-security-policy") !== policy) {
+      console.error("The enforced Content-Security-Policy differs from render.yaml on", url);
+      failed = true;
+    }
     if (!response.ok || !valid(body) || ms > 10000) failed = true;
   } catch {
     console.error("Unavailable", url);

@@ -1,7 +1,7 @@
 import { orderFiltersSchema, orderStatuses, paymentStatuses } from "../../../packages/admin/src/workflows.js";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { getAdminActorEmail, requireAdmin } from "../auth/admin.js";
+import { getAdminActorEmail, identity, requireAdmin } from "../auth/admin.js";
 import { ok } from "../http.js";
 import { editStudioOrder, getStudioOrder } from "../repositories/studio-order-repository.js";
 import { syncOrderRefunds } from "../services/stripe-refunds.js";
@@ -82,7 +82,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
     },
   }, async (request, reply) => {
     const { id } = idParamSchema.parse(request.params);
-    const order = await getStudioOrder(id);
+    const order = await getStudioOrder(id, identity(request).role === "owner");
 
     if (!order) {
       return reply.status(404).send({
@@ -120,7 +120,7 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
         code: "ORDER_CONFLICT", message: "This order changed or the action is unavailable. Reload the order before saving.",
       } });
     }
-    return ok(await getStudioOrder(id));
+    return ok(await getStudioOrder(id, identity(request).role === "owner"));
   });
 
   app.post("/admin/orders/:id/sync-stripe", {
@@ -136,6 +136,6 @@ export async function registerAdminOrderRoutes(app: FastifyInstance) {
     } catch {
       return reply.code(503).send({ error: { code: "STRIPE_UNAVAILABLE", message: "Could not verify this payment. Check Stripe and reload before trying again." } });
     }
-    return ok(await getStudioOrder(id));
+    return ok(await getStudioOrder(id, identity(request).role === "owner"));
   });
 }

@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import type { AdminRequest } from "../../packages/admin/src/workflows";
+import type { AdminRequest, CheckoutEvidence } from "../../packages/admin/src/workflows";
 import type { Order } from "./AdminPage";
 import { formatCurrencyAmount } from "../utils/money";
+import { CheckoutEvidencePanel } from "./CheckoutEvidencePanel";
 
 type Detail = Order & {
   carrier?:string;tracking?:string;
   revision: number;
   adminNotes: string;
   stripeIntent?: string;
+  evidence?: CheckoutEvidence;
   refunded: number;
   refundState?: string;
 };
@@ -176,6 +178,7 @@ export function OrderDetail({ id, request, back, refresh, canFulfill, canSync }:
               ["paid", "refunded"].includes(order.paymentStatus) && (
                 <>
                   <p>Issue refunds in Stripe. Checking status never moves money.</p>
+                  {order.evidence && <CheckoutEvidencePanel {...order.evidence} />}
                   {order.stripeIntent && (
                     <a
                       href={

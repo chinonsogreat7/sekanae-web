@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { destinations } from "../../packages/catalog/src/destinations.js";
 import { createHash, generateKeyPairSync, randomBytes, sign, randomUUID } from "node:crypto";
 
 const database = process.env.SHOP_TEST_DATABASE_URL;
@@ -97,6 +98,25 @@ test("launch, stock, fulfilment and reporting", { skip: !database }, async (t) =
         }
       },
     );
+    await t.test("configured free delivery and fees work for every destination by name and code", async () => {
+      const setup = (await get("admin/operations", headers)).json().data;
+      assert.equal(setup.apiMonitoringConfigured, false);
+      assert.deepEqual(setup.rates, []);
+      assert.equal((await post("cart/quote", { items, country: "MT", currency: "EUR" })).json().data.delivery, undefined);
+      for (const [index, { code, name }] of destinations.entries()) {
+        const amount = index === 0 ? 0 : index + 0.95;
+        const estimate = { min: index + 1, max: index + 4 };
+        const saved = await admin({ kind: "rate", id: code, amount, ...estimate });
+        assert.equal(saved.statusCode, 200, saved.body);
+        for (const country of [code, name]) {
+          const quote = (await post("cart/quote", { country, currency: "EUR", items })).json().data;
+          assert.equal(quote.shipping, amount, country);
+          assert.deepEqual(quote.delivery, estimate, country);
+          assert.equal(quote.total, 640 + amount, country);
+        }
+      }
+      assert.equal((await get("delivery")).json().data.length, destinations.length);
+    });
     await t.test("delivery and colour inventory govern quotes, holds and settlement", async () => {
       const state = await get("admin/operations", headers);
       assert.equal(state.statusCode, 200, state.body);

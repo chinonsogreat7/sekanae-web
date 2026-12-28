@@ -6,6 +6,15 @@ export const productSkuSchema = z.string().trim()
   .toUpperCase();
 export const orderStatuses = ["pending", "paid", "processing", "fulfilled", "cancelled", "refunded"] as const;
 export const paymentStatuses = ["unpaid", "requires_action", "paid", "failed", "refunded"] as const;
+export type CheckoutEvidence = {
+  webhooks: {
+    id: string;
+    type: "checkout.session.completed" | "checkout.session.async_payment_succeeded";
+    at: string;
+  }[];
+  browserReturn: boolean;
+  confirmations: { status: "sent" | "failed" | "skipped"; at: string; providerIdPresent: boolean }[];
+};
 const date = z.string().refine((value) => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value), "Choose a valid date.");
 export const orderFiltersSchema = z.object({
   q: z.string().trim().max(200).default(""),

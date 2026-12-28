@@ -3,6 +3,7 @@ import { getPool } from "../db/pool.js";
 import { getOrderItems, mapOrderFromRows } from "./order-repository.js";
 import { recordAuditLog } from "./audit-repository.js";
 import type { Order } from "../services/order-service.js";
+import type { CheckoutEvidence } from "../../../packages/admin/src/workflows.js";
 
 type RefundState = "pending" | "failed" | "partial" | "succeeded";
 export type StudioOrder = Order & {
@@ -12,15 +13,17 @@ export type StudioOrder = Order & {
   stripeIntent?: string;
   refundState?: RefundState;
   refunded: number;
+  evidence?: CheckoutEvidence;
 };
 
 // These fields are never part of a storefront order or receipt.
-export async function getStudioOrder(id: string): Promise<StudioOrder | undefined> {
+export async function getStudioOrder(id: string, includeEvidence = false): Promise<StudioOrder | undefined> {
   const {
     rows: [row],
   } = await getPool().query("select * from orders where id=$1", [id]);
   if (!row) return;
   return {
+    ...(includeEvidence ? { evidence: await checkoutEvidence(id, row.customer_email) } : {}),
     ...mapOrderFromRows(row, (await getOrderItems([id])).get(id) ?? []),
     carrier:row.carrier??undefined,tracking:row.tracking??undefined,
     adminNotes: row.admin_notes ?? "",
@@ -29,6 +32,29 @@ export async function getStudioOrder(id: string): Promise<StudioOrder | undefine
     refunded: row.refunded_cents / 100,
     refundState: row.refund_state ?? undefined,
   };
+}
+
+// A browser return can settle an order before Stripe calls the webhook.
+// Never expose a Checkout session ID, an email address or raw provider errors here.
+async function checkoutEvidence(id: string, customerEmail: string) {
+  const { rows: [evidence] } = await getPool().query<CheckoutEvidence>(`
+    select array(
+      select json_build_object('id', id, 'type', event_type, 'at', processed_at)
+      from payment_events where order_id=$1 and provider='stripe'
+        and id ~ '^evt_[A-Za-z0-9]+$' and extra_payment_reference is null
+        and event_type in ('checkout.session.completed','checkout.session.async_payment_succeeded')
+      order by processed_at desc
+    ) as webhooks, exists(
+      select 1 from payment_events where order_id=$1 and provider='stripe'
+        and event_type='checkout.session.success_return' and extra_payment_reference is null
+    ) as "browserReturn", array(
+      select json_build_object('status', status, 'at', created_at,
+        'providerIdPresent', nullif(trim(provider_message_id),'') is not null)
+      from email_events where order_id=$1 and template='customer_payment_confirmed'
+        and provider='resend' and lower(trim(recipient))=lower(trim($2::text))
+      order by created_at desc
+    ) as confirmations`, [id, customerEmail]);
+  return evidence;
 }
 
 type StudioPatch = { carrier?:string;tracking?:string; revision: number; status?: "processing" | "fulfilled"; adminNotes?: string };

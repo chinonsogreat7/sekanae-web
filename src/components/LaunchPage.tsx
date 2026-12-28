@@ -88,6 +88,7 @@ export function LaunchPage({ path }: { path: string }) {
   const [params] = useSearchParams();
   const requested = params.get("collection");
   const selected = collections.find((c) => c.title === requested);
+  const preview = path === "/collections" && collections.length > 0 && !requested;
   const photos = collections
     .filter((c) => /everyday|jewel|new arrivals|handbags|earring|necklace/i.test(c.title))
     .map((c) => c.image);
@@ -121,12 +122,16 @@ export function LaunchPage({ path }: { path: string }) {
             </>
           ) : (
             <>
-              <h1>{selected?.title ?? (planned ? "Coming soon" : "A new edit is on its way")}</h1>
+              <h1>{selected?.title ?? (preview ? "Collections" : planned ? "Coming soon" : "A new edit is on its way")}</h1>
               <p className="launch-intro">
                 {selected
                   ? "Be the first to hear when these pieces are available."
+                  : preview ? "Explore the collections ahead of launch or sign up for a first look when the shop opens."
                   : "Our next collection is taking shape. Leave your email for a first look when the shop opens."}
               </p>
+              {preview && <div className="launch-links">
+                <a className="text-link" href="#collection-preview">View collections</a>
+              </div>}
               <NotifyForm key={selected?.id ?? "launch"} collection={selected?.title} />
             </>
           )}
@@ -158,11 +163,11 @@ export function LaunchPage({ path }: { path: string }) {
       )}
       {!loading && !error && path === "/collections" && collections.length > 0 && (
         <section className="section-pad">
-          <h2>Preview the collections</h2>
+          <h2 id="collection-preview" tabIndex={-1}>Preview the collections</h2>
           <div className="collection-grid large">
             {collections.map((c) => (
               <article className="collection-card" key={c.id}>
-                <ProductImage images={[c.image]} alt="" loading="lazy" />
+                <ProductImage images={[c.image]} sizes="(max-width: 820px) 92vw, 45vw" alt="" loading="lazy" />
                 <div>
                   <h3>{c.title}</h3>
                   <Link className="text-link" to={"/shop?collection=" + encodeURIComponent(c.title)}>

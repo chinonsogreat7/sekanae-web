@@ -10,6 +10,9 @@ if (!policy) throw Error("Missing storefront security policy");
 
 export default defineConfig({
   plugins: [react()],
+  define: {
+    "import.meta.env.VITE_BUILD_REVISION": JSON.stringify(process.env.RENDER_GIT_COMMIT ?? "local"),
+  },
   // Keep the storefront's Vite 6 browser targets through the bundler upgrade.
   build: {
     target: ["es2020", "edge88", "firefox78", "chrome87", "safari14"],

@@ -1,3 +1,4 @@
+import "./validation-policy";
 import { createProductDraft, draftToProduct, parseList, productIdFromName, slugify, type ProductDraft } from "./product-draft";
 import { createPortal } from "react-dom";
 import { isOnHold, publicationGaps, publicationHold } from "../../packages/admin/src/readiness";
