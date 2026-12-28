@@ -156,3 +156,29 @@
     margin: 12px 0;
   }
 }
+
+.launch-intro { font-size: clamp(1.05rem,1.35vw,1.25rem); max-width: 38ch; }
+.launch-links { display: flex; flex-wrap: wrap; gap: .65rem 1.5rem; align-items: center; }
+.launch-links a { display: inline-flex; align-items: center; min-height: 44px; }
+.launch-spread .notice-signup { border-block: 1px solid #d7c8b8; padding-block: 1.4rem; }
+.notice-success { padding: 1rem; margin: 0; border-inline-start: 3px solid #676843; background: #eeeee1; }
+.notice-signup small { line-height: 1.6; }
+.launch-report { border: 1px solid #dfd6ca; background: #faf8f4; padding: clamp(.8rem,2vw,1.5rem); margin-block: 1rem; }
+.waitlist-counts { display: flex; flex-wrap: wrap; gap: 1rem 2rem; margin: 1.2rem 0; }
+.waitlist-counts span { font-size: .85rem; }
+.waitlist-counts strong { display: block; font: 2rem Georgia,serif; }
+.interest-row { display: grid; align-items: center; gap: 10px; grid-template-columns: minmax(6rem,1fr) 2fr max-content; padding: .4rem 0; }
+.interest-row meter { width:100%; min-width: 0; }
+
+.checkout-gifts, .share-wishlist { padding: 1.2rem; background: #f7f2eb; margin-block: .8rem; min-width: 0; }
+.checkout-gifts summary { cursor: pointer; font-weight: 600; }
+.checkout-gifts label { margin-block: .9rem; }
+.checkout-gifts .checkbox-row { display: flex; align-items: center; gap: .6rem; }
+.checkout-gifts .checkbox-row input { width: 1.2rem; height: 1.2rem; flex-shrink: 0; }
+.gift-preview { text-align: center; background: #fffdf9; padding: 1.5rem; border: 1px solid #cdb89e; }
+.gift-preview small { letter-spacing: .22em; }
+.gift-preview p { font: 1.4rem/1.5 Georgia,serif; }
+.gift-preview, .order-notes p { overflow-wrap: anywhere; white-space: pre-wrap; }
+.share-wishlist p { font-size: .9rem; line-height: 1.5; }
+.share-wishlist input { width:100%; padding:.5rem; }
+.share-wishlist span { display: block; }

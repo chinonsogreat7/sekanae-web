@@ -1,3 +1,9 @@
+import { createProductDraft, draftToProduct, parseList, productIdFromName, slugify, type ProductDraft } from "./product-draft";
+import { createPortal } from "react-dom";
+import { isOnHold, publicationGaps, publicationHold } from "../../packages/admin/src/readiness";
+import { DraftPhotos } from "./DraftPhotos";
+import { ProductReadiness } from "./ProductReadiness";
+import { PreviewPiece } from "../components/Piece";
 import { commerce } from "../api/commerce";
 import type { PublicKeyCredentialRequestOptionsJSON } from "@simplewebauthn/browser";
 import { Operations } from "./Operations";
@@ -90,33 +96,6 @@ type AdminSessionResponse = {
     email: string;
     expiresAt: string;
   };
-};
-
-type ProductDraft = {
-  id: string;
-  sku: string;
-  slug: string;
-  name: string;
-  category: string;
-  collection: string;
-  price: string;
-  colors: string;
-  material: string;
-  occasion: string;
-  images: string;
-  description: string;
-  detailsMaterials: string;
-  detailsDimensions: string;
-  detailsCare: string;
-  detailsShipping: string;
-  rating: string;
-  reviews: string;
-  stock: string;
-  stockVersion?: string;
-  isNew: boolean;
-  isBridalPreview: boolean;
-  tags: string;
-  status: "draft" | "published";
 };
 
 type Address = {
@@ -329,26 +308,6 @@ type AdminMediaUpload = {
   bytes?: number;
 };
 
-function slugify(value: string) {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-
-function productIdFromName(value: string) {
-  const slug = slugify(value);
-  return slug ? `p-${slug}` : "";
-}
-
-function parseList(value: string) {
-  return value
-    .split(/[\n,]/)
-    .map((item) => item.trim())
-    .filter(Boolean);
-}
-
 function fileToDataUrl(file: File) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -396,34 +355,6 @@ function toDateTimeInputValue(value?: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
   return date.toISOString().slice(0, 16);
-}
-
-function createProductDraft(): ProductDraft {
-  return {
-    id: "",
-    sku: "",
-    slug: "",
-    name: "",
-    category: "Jewelry",
-    collection: "",
-    price: "",
-    colors: "#000000",
-    material: "",
-    occasion: "",
-    images: "",
-    description: "",
-    detailsMaterials: "",
-    detailsDimensions: "",
-    detailsCare: "",
-    detailsShipping: "",
-    rating: "0",
-    reviews: "0",
-    stock: "0",
-    isNew: false,
-    isBridalPreview: false,
-    tags: "",
-    status: "draft",
-  };
 }
 
 function createCollectionDraft(): CollectionDraft {
@@ -518,39 +449,6 @@ function productToDraft(product: Product): ProductDraft {
     isBridalPreview: Boolean(product.isBridalPreview),
     tags: productTags(product).join(", "),
     status: product.status ?? "published",
-  };
-}
-
-function draftToProduct(draft: ProductDraft): Product {
-  const tags = parseList(draft.tags);
-
-  return {
-    id: draft.id.trim() || productIdFromName(draft.name),
-    sku: productSkuSchema.parse(draft.sku),
-    slug: draft.slug.trim() || slugify(draft.name),
-    name: draft.name.trim(),
-    category: draft.category,
-    collection: draft.collection.trim(),
-    price: Number(draft.price),
-    colors: parseList(draft.colors),
-    material: draft.material.trim(),
-    occasion: parseList(draft.occasion),
-    images: parseList(draft.images),
-    description: draft.description.trim(),
-    details: {
-      materials: draft.detailsMaterials.trim(),
-      dimensions: draft.detailsDimensions.trim(),
-      care: draft.detailsCare.trim(),
-      shipping: draft.detailsShipping.trim(),
-    },
-    rating: Number(draft.rating),
-    reviews: Number(draft.reviews),
-    stock: Number(draft.stock),
-    stockVersion: draft.stockVersion,
-    tags,
-    isNew: draft.isNew || tags.includes("New arrival") || undefined,
-    isBridalPreview: draft.isBridalPreview || tags.includes("Bridal preview") || undefined,
-    status: draft.status,
   };
 }
 
@@ -674,10 +572,11 @@ function Studio({reset}: {reset:()=>void}) {
   const [productPage, setProductPage] = useState(1);
   const [productSearch, setProductSearch] = useState("");
   const [productCategoryFilter, setProductCategoryFilter] = useState("");
-  const [productStatusFilter, setProductStatusFilter] = useState<"" | "draft" | "published">("");
+  const [productStatusFilter, setProductStatusFilter] = useState<"" | "draft" | "published" | "ready" | "incomplete" | "photos" | "held">("");
   const [productStockFilter, setProductStockFilter] = useState<"" | "low" | "out" | "available">("");
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
-  const [bulkAction, setBulkAction] = useState<"" | "category" | "collection" | "stock" | "new" | "bridal" | "publish" | "draft" | "archive">("");
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkAction, setBulkAction] = useState<"material" | "materials" | "care" | "shipping" | "colors" | "occasion" | "dimensions" | "" | "category" | "collection" | "stock" | "new" | "bridal" | "publish" | "draft" | "archive">("");
   const [bulkActionValue, setBulkActionValue] = useState("");
   const [orders, setOrders] = useState<Order[]>([]);
   const [ordersTotal, setOrdersTotal] = useState(0);
@@ -757,7 +656,13 @@ function Studio({reset}: {reset:()=>void}) {
         productTags(product).join(" "),
       ].some((value) => value.toLowerCase().includes(search));
       const matchesCategory = !productCategoryFilter || product.category === productCategoryFilter;
-      const matchesStatus = !productStatusFilter || (product.status ?? "published") === productStatusFilter;
+      const matchesStatus = !productStatusFilter || (product.status ?? "published") === productStatusFilter ||
+        (product.status === "draft" && (
+          (productStatusFilter === "ready" && !publicationGaps(product).length) ||
+          (productStatusFilter === "held" && isOnHold(product)) ||
+          (productStatusFilter === "incomplete" && publicationGaps(product).length > 0) ||
+          (productStatusFilter === "photos" && !product.images.length)
+        ));
       const matchesStock = productStockFilter === "available" ? product.stock > 0 : productStockFilter === "low"
         ? product.stock <= lowStockThreshold
         : productStockFilter === "out"
@@ -794,6 +699,7 @@ function Studio({reset}: {reset:()=>void}) {
     () => [...new Set([
       "New arrival",
       "Bridal preview",
+      publicationHold,
       ...adminProducts.flatMap((product) => productTags(product)),
       ...parseList(productDraft.tags),
     ].filter(Boolean))].sort(),
@@ -1221,12 +1127,10 @@ function Studio({reset}: {reset:()=>void}) {
       setProductMessage("Another product already uses this SKU.");
       return;
     }
-    if (productDraft.status === "published" && !parseList(productDraft.images).length) {
-      setProductMessage("Upload at least one product image before publishing.");
-      return;
-    }
-    if (productDraft.status === "published" && !parseList(productDraft.colors).length) {
-      setProductMessage("Add a colour before publishing.");
+    const product = { ...draftToProduct(productDraft), sku: sku.data };
+    const gaps = publicationGaps(product);
+    if (productDraft.status === "published" && gaps.length) {
+      setProductMessage("Required to publish — " + gaps.join(", "));
       return;
     }
 
@@ -1234,7 +1138,6 @@ function Studio({reset}: {reset:()=>void}) {
     setProductMessage(null);
 
     try {
-      const product = draftToProduct(productDraft);
       const payload = await readAdmin<Product>("/api/admin/products", {
         method: "POST",
         body: JSON.stringify(product),
@@ -1305,7 +1208,9 @@ function Studio({reset}: {reset:()=>void}) {
     });
   }
 
+  const needsBulkValue = ["category","collection","material","materials","care","shipping","dimensions","colors","occasion","stock"].includes(bulkAction);
   async function runBulkProductAction() {
+    if (bulkBusy) return;
     if (!selectedProducts.length) {
       setProductMessage("Select products before running a bulk action.");
       return;
@@ -1320,9 +1225,30 @@ function Studio({reset}: {reset:()=>void}) {
       return;
     }
 
+    if (needsBulkValue && !bulkActionValue.trim()) {
+      setProductMessage("Enter the value to apply.");
+      return;
+    }
+    if (bulkAction === "publish") {
+      const issues = selectedProducts.flatMap(product => {
+        const gaps = publicationGaps(product);
+        return gaps.length ? [product.name + " — " + gaps.join(", ")] : [];
+      });
+      if (issues.length) {
+        setProductMessage("Nothing published. Complete these fields first. " + issues.join(". "));
+        return;
+      }
+    }
+    if (bulkAction !== "archive" && !window.confirm(
+      "Apply " + bulkAction + (needsBulkValue ? " = " + bulkActionValue.trim() : "") +
+      " to " + selectedProducts.length + " products across all pages? " +
+      selectedProducts.map(p => p.sku ?? p.name).join(", ")
+    )) return;
+    setBulkBusy(true);
     setProductMessage(`Running bulk action for ${selectedProducts.length} product${selectedProducts.length === 1 ? "" : "s"}...`);
 
     const failures: string[] = [];
+    const failedIds: string[] = [];
 
     for (const product of selectedProducts) {
       try {
@@ -1354,6 +1280,16 @@ function Studio({reset}: {reset:()=>void}) {
           tags: nextTags,
         };
 
+        if (bulkAction === "material") patch.material = bulkActionValue.trim();
+        if (bulkAction === "materials" || bulkAction === "dimensions" || bulkAction === "care" || bulkAction === "shipping") {
+          patch.details = {...patch.details, [bulkAction]: bulkActionValue.trim()};
+        }
+        if (bulkAction === "colors" || bulkAction === "occasion") {
+          if (bulkAction === "colors" && product.variantStock) throw new Error("Switch to shared stock before changing colours.");
+          const items = [...new Set(parseList(bulkActionValue))];
+          if (!items.length) throw new Error("Enter at least one value.");
+          patch[bulkAction] = items;
+        }
         if (bulkAction === "category") {
           patch.category = bulkActionValue.trim();
         }
@@ -1389,6 +1325,7 @@ function Studio({reset}: {reset:()=>void}) {
           body: JSON.stringify(patch),
         });
       } catch (error) {
+        failedIds.push(product.id);
         failures.push(`${product.name}: ${error instanceof Error ? error.message : "Update failed."}`);
       }
     }
@@ -1396,7 +1333,9 @@ function Studio({reset}: {reset:()=>void}) {
     await readProducts();
     await readDashboard();
     await readAudit();
-    setSelectedProductIds([]);
+    setSelectedProductIds(failedIds);
+    setBulkBusy(false);
+    invalidateCatalog("");
     setProductMessage(failures.length
       ? `Bulk action finished with ${failures.length} failure${failures.length === 1 ? "" : "s"}: ${failures.join(" ")}`
       : `Bulk action completed for ${selectedProducts.length} product${selectedProducts.length === 1 ? "" : "s"}.`);
@@ -2225,9 +2164,13 @@ function Studio({reset}: {reset:()=>void}) {
               label="Status"
               className="admin-custom-select admin-form-select"
               value={productStatusFilter}
-              onChange={(value) => setProductStatusFilter(value as "" | "draft" | "published")}
+              onChange={(value) => setProductStatusFilter(value as typeof productStatusFilter)}
               options={[
                 { label: "All statuses", value: "" },
+                { label: "Drafts · ready to publish", value: "ready" },
+                { label: "Drafts · incomplete", value: "incomplete" },
+                { label: "Drafts · missing photos", value: "photos" },
+                { label: "Drafts · on hold", value: "held" },
                 { label: "Draft", value: "draft" },
                 { label: "Published", value: "published" },
               ]}
@@ -2269,6 +2212,13 @@ function Studio({reset}: {reset:()=>void}) {
                 { label: "Change category", value: "category" },
                 { label: "Change collection", value: "collection" },
                 { label: "Set stock", value: "stock" },
+                { label: "Set material", value: "material" },
+                { label: "Set material details", value: "materials" },
+                { label: "Replace colours", value: "colors" },
+                { label: "Replace occasions", value: "occasion" },
+                { label: "Set dimensions", value: "dimensions" },
+                { label: "Set care instructions", value: "care" },
+                { label: "Set shipping details", value: "shipping" },
                 { label: "Mark new arrival", value: "new" },
                 { label: "Mark bridal preview", value: "bridal" },
                 { label: "Publish selected", value: "publish" },
@@ -2276,7 +2226,7 @@ function Studio({reset}: {reset:()=>void}) {
                 { label: "Archive selected", value: "archive" },
               ]}
             />
-            {(bulkAction === "category" || bulkAction === "collection" || bulkAction === "stock") && (
+            {needsBulkValue && (
               <label>
                 Value
                 <input
@@ -2284,14 +2234,19 @@ function Studio({reset}: {reset:()=>void}) {
                   min={bulkAction === "stock" ? 0 : undefined}
                   value={bulkActionValue}
                   onChange={(event) => setBulkActionValue(event.target.value)}
-                  placeholder={bulkAction === "category" ? "Jewelry" : bulkAction === "collection" ? "Everyday Elegance" : "0"}
+                  placeholder={bulkAction === "colors" || bulkAction === "occasion" ? "Comma-separated values" : "New value"}
                 />
               </label>
             )}
-            <button type="button" onClick={runBulkProductAction} disabled={!selectedProductIds.length || !bulkAction}>
+            <button type="button" onClick={runBulkProductAction} disabled={bulkBusy || !selectedProductIds.length || !bulkAction}>
               Apply
             </button>
           </div>}
+          <DraftPhotos products={adminProducts} upload={uploadAdminImages}
+            save={(product, images) => readAdmin("/api/admin/products/" + encodeURIComponent(product.id) + "/draft-photos", {
+              method: "PATCH", body: JSON.stringify({ sku: product.sku, version: product.stockVersion, images }),
+            })}
+            refresh={async () => { await readProducts(); await readAudit(); }} />
           <details className="studio-csv"><summary>Import products from CSV</summary>
           <BulkProductImportPanel
             products={adminProducts}
@@ -2329,6 +2284,9 @@ function Studio({reset}: {reset:()=>void}) {
                   <span className={`admin-status-pill admin-status-pill-${product.status ?? "published"}`}>
                     {labelize(product.status ?? "published")}
                   </span>
+                  {product.status === "draft" && (
+                    <small>{isOnHold(product) ? "On hold" : publicationGaps(product).length ? publicationGaps(product).length + " missing" : "Ready"}</small>
+                  )}
                 </span>
                 <span>{product.category}{product.stock <= lowStockThreshold ? <small>Low stock</small> : null}</span>
                 <span className="admin-stock-control">
@@ -2367,7 +2325,7 @@ function Studio({reset}: {reset:()=>void}) {
               Next
             </button>
           </div>
-          {productMessage && <p className="admin-status">{productMessage}</p>}
+          {productMessage && <p role="status" className="admin-status">{productMessage}</p>}
         </article>
       </section>
     );
@@ -2400,6 +2358,7 @@ function Studio({reset}: {reset:()=>void}) {
             </button>
           </div>
         </div>
+        <ProductReadiness product={selectedProduct} />
         <div className="admin-product-detail-grid">
           {selectedProduct.images[0] ? <img src={selectedProduct.images[0]} alt={selectedProduct.name} /> :
             <div className="admin-media-empty">No product photos yet.</div>}
@@ -2430,13 +2389,15 @@ function Studio({reset}: {reset:()=>void}) {
             <div><dt>Shipping</dt><dd>{selectedProduct.details.shipping}</dd></div>
           </dl>
         </div>
-        {productMessage && <p className="admin-status">{productMessage}</p>}
+        {productMessage && <p role="status" className="admin-status">{productMessage}</p>}
       </section>
     );
   }
 
   function renderProductForm(formTitle: string) {
     const publishing = productDraft.status === "published";
+    const previewProduct = draftToProduct(productDraft);
+    const sku = productSkuSchema.safeParse(productDraft.sku);
     return (
       <section className="admin-panel admin-panel-wide">
         <div className="panel-heading">
@@ -2448,14 +2409,13 @@ function Studio({reset}: {reset:()=>void}) {
           <button className="admin-secondary-action" onClick={() => preview.current?.showModal()}>Preview</button>
           <button type="submit" form="studio-product" disabled={isSavingProduct || isUploadingImages}>Save product</button>
         </div>
-        <dialog className="studio-preview" ref={preview} aria-label="Product preview">
-          <button type="button" onClick={() => preview.current?.close()}>Close preview</button>
-          {parseList(productDraft.images)[0] && <img alt={productDraft.name} src={parseList(productDraft.images)[0]} />}
-          <p className="microcopy">{productDraft.collection} · {productDraft.stock} in stock</p>
-          <h2>{productDraft.name || "Untitled product"}</h2>
-          <strong>{formatCurrencyAmount(Number(productDraft.price), "EUR")}</strong>
-          <p>{productDraft.description}</p><p>{productDraft.material}</p>
-        </dialog>
+        <ProductReadiness product={previewProduct} />
+        {createPortal(<dialog className="studio-preview" ref={preview} aria-label="Product preview">
+          <div className="preview-header"><strong>Storefront preview · EUR</strong>
+            <button className="secondary-button" type="button" onClick={() => preview.current?.close()}>Close preview</button>
+          </div>
+          <PreviewPiece product={{ ...previewProduct, variantStock: selectedProduct?.variantStock }} />
+        </dialog>, document.body)}
         <form id="studio-product" className="admin-product-form admin-product-form-standalone" onSubmit={saveProduct}>
           <div className="admin-generated-summary">
             <span><strong>Product ID</strong>{productDraft.id || "Generated after product name"}</span>
@@ -2475,8 +2435,8 @@ function Studio({reset}: {reset:()=>void}) {
               <label>
                 SKU (optional)
                 <input value={productDraft.sku} onChange={(event) => setProductDraft((current) => ({ ...current, sku: event.target.value }))}
-                  maxLength={64} spellCheck={false} autoCapitalize="characters" aria-describedby="sku-help" />
-                <small id="sku-help">Use a unique code, including across archived products. Letters save in uppercase.</small>
+                  maxLength={64} spellCheck={false} autoCapitalize="characters" aria-invalid={!sku.success} aria-describedby="sku-help" />
+                <small id="sku-help">{sku.success ? "Use a unique code, including across archived products. Letters save in uppercase." : sku.error.issues[0].message}</small>
               </label>
               <CustomSelect
                 label="Category"
@@ -2727,7 +2687,7 @@ function Studio({reset}: {reset:()=>void}) {
             </div>
           </section>
         </form>
-        {productMessage && <p className="admin-status">{productMessage}</p>}
+        {productMessage && <p role="status" className="admin-status">{productMessage}</p>}
       </section>
     );
   }

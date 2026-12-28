@@ -1,3 +1,4 @@
+import { publicationGaps } from "../../packages/admin/src/readiness";
 import type { Product } from "../data/catalog";
 
 // Keep this order stable: spreadsheet columns A, B, D, N and T are required.
@@ -139,6 +140,11 @@ export function productCsvRowErrors(row: ProductCsvRow, rows: ProductCsvRow[], e
     const matches = fileNames.filter((fileName) => fileName === name).length;
     if (!matches) errors.push(`Select the image file “${name}”, or remove its reference.`);
     else if (matches > 1) errors.push(`Multiple selected images are named “${name}”. Select a uniquely named file.`);
+  }
+  if (values.status === "published" && sku.success) {
+    const product = productCsvRowToProduct(row, splitImageFiles(values.imageFiles));
+    const gaps = publicationGaps({...product,description:values.description});
+    if (gaps.length) errors.push("Required to publish — " + gaps.join(", ") + ". Choose Draft to finish later.");
   }
   return errors;
 }

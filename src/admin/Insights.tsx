@@ -80,7 +80,7 @@ export function Insights({ request }: { request: AdminRequest }) {
             {report.products.map((p, i) => (
               <p key={i}>
                 <strong>{p.product_name ?? p.collection + " total"}</strong> · {p.currency} {p.sales} sales ·{" "}
-                {p.profit ?? "—"} profit
+                {p.profit ?? "—"} profit · {p.profit !== null && Number(p.sales) > 0 ? (Number(p.profit)*100/Number(p.sales)).toFixed(1)+"%" : "—"} margin
               </p>
             ))}
           </details>

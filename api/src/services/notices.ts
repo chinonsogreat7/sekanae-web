@@ -52,6 +52,8 @@ export async function deliverNotices() {
       rows: [row],
     } = await db.query(`update shop_notices set retry_at=now()+interval '10 minutes' where id=(
    select n.id from shop_notices n where sent_at is null and retry_at<=now() and
+   ((n.topic <> 'launch' and n.collection is null) or
+       (n.created_at >= now()-interval '180 days' and not exists(select from store_settings where key='launch_mail_paused'))) and
    (n.topic not like 'payment:%' or exists(select from payment_issues pi where split_part(n.topic,':',2)=pi.order_id and pi.resolved_at is null)) and
    (subject is not null or exists(select from products p join available_inventory i on i.product_id=p.id where p.active and p.status='published' and i.quantity>0 and (n.collection is null or case when n.collection='New Arrivals' then p.is_new else p.collection=n.collection end) and (n.product_id is null or n.product_id=p.id) and (n.color is null or (exists(select from product_colors pc where pc.product_id=p.id and pc.color=n.color) and (i.variants is null or (i.variants->>n.color)::int>0)))))
    order by retry_at for update skip locked limit 1)

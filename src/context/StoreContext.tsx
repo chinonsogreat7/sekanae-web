@@ -1,3 +1,4 @@
+import { ShareWishlist } from "../components/SharedWishlist";
 import {commerce} from "../api/commerce";
 import { listenForSignOut, notifySignOut } from "../api/session";
 import { useDialogFocus } from "../hooks/useDialogFocus";
@@ -797,6 +798,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             {wishlistProducts.length > 0 && (
               <div className="profile-wishlist">
                 <h3>Wishlist</h3>
+                <ShareWishlist key={JSON.stringify(wishlist)} products={wishlistProducts}/>
                 {wishlistProducts.map((product) => (
                   <div key={product.id}>
                     <a href={`/product/${product.slug}`} onClick={() => setIsProfileOpen(false)}>

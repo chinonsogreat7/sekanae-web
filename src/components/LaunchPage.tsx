@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useId } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { commerce } from "../api/commerce";
 import { useCatalog } from "../context/CatalogContext";
@@ -17,11 +17,12 @@ export function NotifyForm({
   color?: string;
   collection?: string;
 }) {
+  const hint = useId();
   const [status, setStatus] = useState<"idle" | "sending" | "done" | "error">("idle");
   return (
     <div className="notice-signup">
       {status === "done" ? (
-        <p role="status">
+        <p className="notice-success" role="status">
           Thank you. We’ll send you one email when{" "}
           {productId
             ? "this piece is back"
@@ -34,6 +35,7 @@ export function NotifyForm({
         <form
           onSubmit={async (event) => {
             event.preventDefault();
+            if (status === "sending") return;
             const email = new FormData(event.currentTarget).get("email");
             setStatus("sending");
             try {
@@ -46,7 +48,16 @@ export function NotifyForm({
         >
           <label>
             Email address
-            <input name="email" type="email" required autoComplete="email" maxLength={254} />
+            <input
+              name="email"
+              type="email"
+              required
+              autoComplete="email"
+              placeholder="you@example.com"
+              readOnly={status === "sending"}
+              maxLength={254}
+              aria-describedby={hint}
+            />
           </label>
           <button className="primary-button" disabled={status === "sending"}>
             {status === "sending"
@@ -57,8 +68,8 @@ export function NotifyForm({
                   ? "Notify me about " + collection
                   : "Notify me when we launch"}
           </button>
-          <small>
-            One email only. <Link to="/privacy">Privacy</Link>
+          <small id={hint}>
+            One alert for this request. No newsletter signup. <Link to="/privacy">Privacy</Link>
           </small>
           {status === "error" && <p role="alert">We couldn’t save your request. Please try again.</p>}
         </form>
@@ -68,9 +79,15 @@ export function NotifyForm({
 }
 export function LaunchPage({ path }: { path: string }) {
   const { loading, error, retry, planned } = useCatalog();
-  const { collections } = useCollections();
+  const {
+    collections,
+    loading: fetchingCollections,
+    error: collectionError,
+    retry: retryCollections,
+  } = useCollections();
   const [params] = useSearchParams();
-  const selected = collections.find((c) => c.title === params.get("collection"));
+  const requested = params.get("collection");
+  const selected = collections.find((c) => c.title === requested);
   const photos = collections
     .filter((c) => /everyday|jewel|new arrivals|handbags|earring|necklace/i.test(c.title))
     .map((c) => c.image);
@@ -88,18 +105,41 @@ export function LaunchPage({ path }: { path: string }) {
                 Try again
               </button>
             </>
-          ) : loading ? (
+          ) : loading || (requested && fetchingCollections && !selected) ? (
             <h1 role="status">Opening the collection…</h1>
+          ) : requested && !selected ? (
+            <>
+              <h1>Collection unavailable</h1>
+              {collectionError && (
+                <button className="secondary-button" onClick={retryCollections}>
+                  Try again
+                </button>
+              )}
+              <Link className="text-link" to="/collections">
+                Explore collections
+              </Link>
+            </>
           ) : (
             <>
               <h1>{selected?.title ?? (planned ? "Coming soon" : "A new edit is on its way")}</h1>
-              <p>Discover the next collection of SEKANAE accessories as soon as it arrives.</p>
+              <p className="launch-intro">
+                {selected
+                  ? "Be the first to hear when these pieces are available."
+                  : "Our next collection is taking shape. Leave your email for a first look when the shop opens."}
+              </p>
               <NotifyForm key={selected?.id ?? "launch"} collection={selected?.title} />
             </>
           )}
-          <Link className="text-link" to="/client-care">
-            Contact Client Care
-          </Link>
+          <div className="launch-links">
+            {path !== "/collections" && collections.length > 0 && (
+              <Link className="text-link" to="/collections">
+                Preview collections
+              </Link>
+            )}
+            <Link className="text-link" to="/client-care">
+              Contact Client Care
+            </Link>
+          </div>
         </div>
         <ProductImage
           alt=""
@@ -108,7 +148,15 @@ export function LaunchPage({ path }: { path: string }) {
           sizes="(max-width:760px) 100vw, 52vw"
         />
       </section>
-      {!loading && !error && path === "/collections" && (
+      {path === "/collections" && collectionError && !requested && (
+        <p role="alert" className="section-pad">
+          We couldn’t load the preview.{" "}
+          <button className="text-link" onClick={retryCollections}>
+            Try again
+          </button>
+        </p>
+      )}
+      {!loading && !error && path === "/collections" && collections.length > 0 && (
         <section className="section-pad">
           <h2>Preview the collections</h2>
           <div className="collection-grid large">

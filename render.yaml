@@ -43,6 +43,9 @@ services:
         source: /about
         destination: /about/index.html
       - type: rewrite
+        source: /wishlist
+        destination: /wishlist/index.html
+      - type: rewrite
         source: /cart
         destination: /cart/index.html
       - type: rewrite

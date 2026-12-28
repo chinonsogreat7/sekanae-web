@@ -1,3 +1,4 @@
+import { studioTransaction } from "../auth/studio-login.js";
 import type { FastifyInstance } from "fastify";
 import { getAdminActorEmail, requireAdmin } from "../auth/admin.js";
 import { ok } from "../http.js";
@@ -125,7 +126,7 @@ export async function registerAdminCatalogRoutes(app: FastifyInstance) {
     schema: {
       tags: ["Admin"],
       summary: "Import one reviewed CSV product",
-      description: "Creates a product after CSV review. Optional merchandising fields may be empty. Existing products are never overwritten.",
+      description: "Creates a product after CSV review. Only drafts may omit photos and merchandising details. Existing products are never overwritten.",
       security: [{ bearerAuth: [] }],
       body: {
         ...openApiSchemas.adminProductBody,
@@ -151,6 +152,50 @@ export async function registerAdminCatalogRoutes(app: FastifyInstance) {
       metadata: { slug: savedProduct.slug, sku: savedProduct.sku, stock: savedProduct.stock, status: savedProduct.status },
     });
     return ok(savedProduct);
+  });
+
+  app.patch("/admin/products/:id/draft-photos", {
+    schema: {
+      tags: ["Admin"], summary: "Append reviewed photos to a matching draft",
+      security: [{bearerAuth:[]}], params: openApiSchemas.idParams,
+      body: {
+        type: "object", required: ["sku","version","images"],
+        properties: {
+          sku: {type:"string",minLength:1,maxLength:64},
+          version:{type:"string",minLength:1,maxLength:64},
+          images:{type:"array",minItems:1,maxItems:50,items:{type:"string",format:"uri"}},
+        },
+      },
+    },
+  }, async (request, reply) => {
+    const {id} = idParamSchema.parse(request.params);
+    const {sku, version, images} = z.object({
+      sku: z.string().min(1), version: z.string().min(1),
+      images: z.array(z.url({protocol:/^https$/})).min(1).max(50),
+    }).parse(request.body);
+    const saved = await studioTransaction(async client => {
+      // Same locking order as an editor save. Do not replace a full product for a photo change.
+      const draft = await client.query(
+        "select name from products where id=$1 and sku=$2 and active and status='draft' for update", [id,sku],
+      );
+      if (!draft.rowCount) return false;
+      const changed = await client.query(
+        "update inventory set updated_at=clock_timestamp() where product_id=$1 and updated_at::text=$2", [id,version],
+      );
+      if (!changed.rowCount) return false;
+      await client.query(`
+        insert into product_images(product_id,url,alt,sort_order)
+        select $1,u.url,$2,coalesce((select max(sort_order) from product_images where product_id=$1),-1)+u.position
+        from unnest($3::text[]) with ordinality u(url,position)`, [id,draft.rows[0].name,images]);
+      await client.query("update products set updated_at=now() where id=$1",[id]);
+      await recordAuditLog({
+        actorEmail:getAdminActorEmail(request),action:"update",entityType:"product",entityId:id,
+        summary:"Added " + images.length + " photos to draft " + sku,
+      },client);
+      return true;
+    });
+    if (!saved) return reply.code(409).send({error:{message:"Draft changed. Review the current SKU and photos before retrying."}});
+    return ok({saved});
   });
 
   app.patch("/admin/products/:id/inventory", {

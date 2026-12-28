@@ -70,11 +70,25 @@ test("launch, stock, fulfilment and reporting", { skip: !database }, async (t) =
           (await db.query("select from newsletter_subscribers where email=$1", [email])).rowCount,
           0,
         );
+        const pause = {kind:"launchMail",id:"launch",paused:true};
+        assert.equal((await admin(pause)).statusCode,403);
+        const owner = await studioTransaction(c => issueAdminSession(process.env.ADMIN_LOGIN_EMAIL!,true,c));
+        const ownerHeaders = {...browser,cookie:"sekanae_admin="+owner.token};
+        const paused = await post("admin/operations",pause,ownerHeaders);
+        assert.equal(paused.statusCode,200,paused.body);
+        const waitlist = (await get("admin/operations",headers)).json().data.waitlist;
+        assert.deepEqual(waitlist,{people:1,requests:1,recent:1,groups:[{collection:null,requests:1}],paused:true});
         await db.query("update products set active=true where id='p-001'");
         assert.equal((await get("products")).json().meta.planned, false);
         const mock = t.mock.method(globalThis, "fetch", async () => Response.json({ id: "local-only" }));
         try {
           config.RESEND_API_KEY = "mock";
+          await db.query("insert into shop_notices(topic,recipient,subject,message) values ('return:test',$1,'Return','Updated')",[email]);
+          await deliverNotices();
+          assert.equal(mock.mock.callCount(),1);
+          assert.equal((await db.query("select from shop_notices where topic='launch'")).rowCount,1);
+          assert.equal((await post("admin/operations",{...pause,paused:false},ownerHeaders)).statusCode,200);
+          mock.mock.resetCalls();
           await Promise.all([deliverNotices(), deliverNotices()]);
           assert.equal(mock.mock.callCount(), 1);
         } finally {
@@ -87,10 +101,18 @@ test("launch, stock, fulfilment and reporting", { skip: !database }, async (t) =
       const state = await get("admin/operations", headers);
       assert.equal(state.statusCode, 200, state.body);
       const stock = state.json().data.stock[0];
+      const recount = {kind:"inventory",id:product,counted:6,updated:stock.updated,cost:9.99,variants:null};
+      assert.equal((await admin(recount)).statusCode,200);
+      assert.equal((await admin(recount)).statusCode,409);
+      const revised = (await get("admin/operations",headers)).json().data.stock[0];
+      assert.equal(revised.cost_cents,999);
+      assert.equal(revised.available,6);
+      assert.equal(revised.price_cents,64000);
+      assert.equal((await admin({kind:"rate",id:"MT",amount:9,min:6,max:2})).statusCode,409);
       const save = {
         kind: "inventory",
         id: product,
-        updated: stock.updated,
+        updated: revised.updated,
         variants: { Ivory: 1, Black: 3, Espresso: 0 },
         cost: 100,
       };
@@ -100,6 +122,11 @@ test("launch, stock, fulfilment and reporting", { skip: !database }, async (t) =
       assert.equal((await admin({ kind: "rate", id: "MT", amount: 12, min: 2, max: 5 })).statusCode, 200);
       const cart = await post("cart/quote", { country: "Malta", currency: "EUR", items });
       assert.equal(cart.json().data.shipping, 12);
+      assert.deepEqual(cart.json().data.delivery, {min:2,max:5});
+      const delivery=(await get("delivery")).json().data.find((r:{country:string})=>r.country==="MT");
+      assert.equal(Number(delivery.amount),cart.json().data.shipping);
+      assert.equal(delivery.min,cart.json().data.delivery.min);
+      assert.equal(delivery.max,cart.json().data.delivery.max);
       assert.equal(
         (await post("cart/quote", { currency: "EUR", items: [...items, ...items] })).json().data.canCheckout,
         false,
