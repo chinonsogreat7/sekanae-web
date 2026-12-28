@@ -47,7 +47,33 @@ test("Studio SKU survives draft edits and archiving, and cannot be reused concur
     const next = await save(other,"/import");
     assert.equal(next.statusCode,200,next.body);
     assert.equal((await save({...next.json().data,sku:"new-"+stamp})).statusCode,409);
-    const cleared = await save({...changed.json().data,sku:""});
+    const snapshot=changed.json().data;
+    const photos=(version:string, code:string, images:string[])=>app.inject({
+      method:"PATCH",url:"/api/admin/products/"+saved.id+"/draft-photos",headers,
+      payload:{version,sku:code,images}
+    });
+    const cover="https://example.test/cover.jpg", side="https://example.test/side.jpg";
+    assert.equal((await photos(snapshot.stockVersion,sku,[cover])).statusCode,409);
+    const firstPhoto=await photos(snapshot.stockVersion,snapshot.sku,[cover]);
+    assert.equal(firstPhoto.statusCode,200,firstPhoto.body);
+    assert.equal((await photos(snapshot.stockVersion,snapshot.sku,[cover])).statusCode,409);
+    const current=async()=> (await list()).find((p:{id:string})=>p.id===saved.id);
+    assert.equal((await photos((await current()).stockVersion,snapshot.sku,[side])).statusCode,200);
+    const after=await current();
+    assert.deepEqual(after.images,[cover,side]);
+    assert.equal(after.status,"draft");
+    assert.equal(after.stock,2);
+    const held = await save({
+      ...after, tags: ["Publication hold"], material: "Steel", colors: ["Gold"], occasion: ["Evening"],
+      details: { materials: "Steel", dimensions: "18 cm", care: "Keep dry", shipping: "Standard" },
+    });
+    assert.equal(held.statusCode, 200, held.body);
+    const blocked = await save({ ...held.json().data, status: "published" });
+    assert.equal(blocked.statusCode, 400, blocked.body);
+    assert.deepEqual((await current()).tags, ["Publication hold"]);
+    assert.equal((await current()).stock, 2);
+    assert.equal((await app.inject({url:"/api/products/"+after.slug})).statusCode,404);
+    const cleared = await save({...held.json().data,sku:""});
     assert.equal(cleared.statusCode,200,cleared.body);
     assert.equal(cleared.json().data.sku,undefined);
     assert.equal((await getPool().query("select sku from products where id=$1",[other.id])).rows[0].sku,sku);
@@ -77,6 +103,8 @@ test("reviewed CSV imports persist minimal fields and reject duplicates without 
     assert.equal(unauthorized.statusCode, 401);
     const invalid = await app.inject({ method: "POST", url: "/api/admin/products/import", headers, payload: { ...product, stock: -1 } });
     assert.equal(invalid.statusCode, 400);
+    const premature = await app.inject({method:"POST",url:"/api/admin/products/import",headers,payload:{...product,status:"published"}});
+    assert.equal(premature.statusCode,400);
     const missingStatus = { ...product };
     delete missingStatus.status;
     assert.equal((await app.inject({ method: "POST", url: "/api/admin/products/import", headers, payload: missingStatus })).statusCode, 400);

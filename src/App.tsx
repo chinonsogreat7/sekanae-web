@@ -1,3 +1,4 @@
+import { SharedWishlist } from "./components/SharedWishlist";
 import { lazy, Suspense } from "react";
 import { Route, Routes, useLocation } from "react-router-dom";
 import { Header } from "./components/Header";
@@ -32,6 +33,7 @@ export default function App() {
         <Suspense fallback={<p className="section-pad" role="status">Loading Studio…</p>}>
           <Routes>
             <Route path="/" element={<HomePage />} />
+            <Route path="/wishlist" element={<SharedWishlist />} />
             <Route path="/shop" element={<ShopPage />} />
             <Route path="/product/:slug" element={<ProductPage />} />
             <Route path="/collections" element={<CollectionsPage />} />

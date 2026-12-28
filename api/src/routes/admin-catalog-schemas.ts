@@ -1,3 +1,4 @@
+import { publicationGaps } from "../../../packages/admin/src/readiness.js";
 import { z } from "zod";
 import { productSkuSchema } from "../../../packages/admin/src/workflows.js";
 
@@ -32,9 +33,9 @@ export const productBodySchema = z.object({
   status: z.enum(["draft", "published"]).default("published"),
 });
 
-// CSV imports need only name, category, price, stock and an explicit status.
+// Draft CSV rows need only name, category, price, stock and an explicit status.
 // Missing merchandising facts stay empty rather than becoming invented copy.
-export const productImportBodySchema = productBodySchema.extend({
+const flexibleProduct = productBodySchema.extend({
   price: z.number().finite().min(0).max(21474836.47).refine((value) => Math.abs(value * 100 - Math.round(value * 100)) < 0.000001, "Price must have at most two decimal places."),
   stock: z.number().int().min(0).max(2147483647),
   status: z.enum(["draft", "published"]),
@@ -50,12 +51,17 @@ export const productImportBodySchema = productBodySchema.extend({
   }),
 });
 
-// Incomplete CSV drafts can be edited before photography and merchandising.
-// Only explicit drafts use the relaxed fields. Publishing still validates the full form.
+function requireCompleteProduct(product: z.infer<typeof flexibleProduct>, ctx: z.RefinementCtx) {
+  if (product.status !== "published") return;
+  const gaps = publicationGaps(product);
+  if (gaps.length) ctx.addIssue({code: "custom", message: "Required to publish — " + gaps.join(", ")});
+}
+
+export const productImportBodySchema = flexibleProduct.superRefine(requireCompleteProduct);
 export const productSaveSchema = z.union([
-  productImportBodySchema.extend({ status: z.literal("draft") }),
+  flexibleProduct.extend({ status: z.literal("draft") }),
   productBodySchema.extend({ status: z.literal("published").default("published") }),
-]);
+]).superRefine(requireCompleteProduct);
 
 export const collectionBodySchema = z.object({
   id: z.string().min(1),

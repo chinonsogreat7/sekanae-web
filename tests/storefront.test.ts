@@ -1,3 +1,11 @@
+import { PreviewPiece } from "../src/components/Piece";
+import { ProductReadiness } from "../src/admin/ProductReadiness";
+import { createProductDraft, draftToProduct } from "../src/admin/product-draft";
+import { resolveWishlist, wishlistLink } from "../src/utils/wishlist-link";
+import { recommendPieces } from "../src/utils/pairings";
+import { giftDetails } from "../src/utils/gift-details";
+import { economics, stockCsv } from "../src/admin/stock-report";
+
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
@@ -151,4 +159,57 @@ test("responsive catalog photography preserves the original fallback URL", () =>
   assert.ok(html.includes(source));
   assert.match(html, /480w/);
   assert.doesNotMatch(html, /1280w/);
+});
+
+test("a private draft preview uses storefront detail, care and gallery without checkout or public links",()=>{
+  const html=renderToStaticMarkup(createElement(PreviewPiece,{product:{...products[1],status:"draft"}}));
+  assert.match(html,/Jewellery sizing/);
+  assert.match(html,/aria-label="Zoom in"/);
+  assert.match(html,/disabled="">Add to cart/);
+  assert.match(html,/Avoid perfume/);
+  assert.doesNotMatch(html,/href="\/product|<form|<script/);
+});
+test("an unfinished SKU stays editable in preview and a held draft keeps its ID and units", () => {
+  const draft = { ...createProductDraft(), name: "Clover set", id: "p-original", sku: "SK ?", stock: "2", tags: "Publication hold" };
+  const piece = draftToProduct(draft);
+  assert.equal(piece.id, draft.id);
+  assert.equal(piece.stock, 2);
+  assert.deepEqual(piece.colors, []);
+  const html = renderToStaticMarkup(createElement(ProductReadiness, { product: piece }));
+  assert.match(html, /Correct or clear the SKU/);
+  assert.match(html, /Publication hold/);
+  assert.doesNotMatch(html, /Ready to publish/);
+  assert.doesNotThrow(() => renderToStaticMarkup(createElement(PreviewPiece, { product: piece })));
+});
+test("wishlist fragments round-trip identifiers only and exclude withdrawn or draft pieces",()=>{
+  const special = {...products[1],id:"one & two/ü"};
+  const link=new URL(wishlistLink("https://example.com", [special,special,products[2],products[3], {id:"held-draft",status:"draft"}]));
+  assert.equal(link.href.includes("held-draft"), false);
+  assert.equal(link.search,"");
+  assert.equal(link.pathname,"/wishlist");
+  assert.equal(metadata(link.pathname).robots,"noindex,nofollow");
+  assert.equal(link.href.includes(special.name),false);
+  assert.deepEqual(resolveWishlist(link.hash,[special,{...products[2],status:"draft"}]),{pieces:[special],missing:2});
+});
+test("recommendations prioritise complementary pieces and omit the current piece, sold out and draft items",()=>{
+  const base = products[1];
+  const necklace={...base, name:"Moon necklace",category:"Necklaces",id:"match"};
+  const hoops={...base,id:"other"};
+  assert.deepEqual(recommendPieces(base,[base,hoops,necklace,{...necklace,id:"out",stock:0},{...necklace,id:"draft",status:"draft"}],[]).map(p=>p.id),["match","other"]);
+});
+test("only selected gift quantities and colours appear in fulfilment notes",()=>{
+  const item={product:products[1],productId:products[1].id,color:"Gold",quantity:2,giftWrap:true};
+  assert.equal(giftDetails([{...item,giftWrap:false}],"A private message","Sender"),"");
+  const text=giftDetails([item,{...item,color:"Silver",giftWrap:false}]," Congratulations! "," Alex ");
+  assert.match(text,/2 × Aure Line Gold Hoops \(Gold\)/);
+  assert.match(text,/Congratulations!\nFrom Alex/);
+  assert.doesNotMatch(text,/Silver/);
+});
+test("inventory export guards text cells, distinguishes reserved units and does not impute missing costs",()=>{
+  const row={id:"one",sku:"SK-1",name:' =SUM(1,2)"',status:"draft",quantity:5,available:3,cost_cents:300,price_cents:1180,updated:"date",colors:[],variants:null};
+  assert.deepEqual(economics(row,.18),{profit:"7.00",margin:"70.0"});
+  assert.deepEqual(economics({...row,cost_cents:null},.18),{profit:null,margin:null});
+  const csv=stockCsv([row],.18);
+  assert.ok(csv.includes(`"' =SUM(1,2)"""`));
+  assert.ok(csv.includes('"5","3","2"'));
 });

@@ -1,3 +1,5 @@
+import { StockSummary } from "./StockSummary";
+import type { StockRow } from "./stock-report";
 import { invalidateCatalog } from "../api/catalog-events";
 import { Insights } from "./Insights";
 import { useState } from "react";
@@ -5,18 +7,17 @@ import type { AdminRequest } from "../../packages/admin/src/workflows";
 import { destinations } from "../../packages/catalog/src/destinations";
 import "../components/commerce.css";
 type OperationsData = {
-  waiting: number;
+  waitlist: {
+    requests: number;
+    people: number;
+    recent: number;
+    paused: boolean;
+    groups: { collection: string | null; requests: number }[];
+  };
   issues: { order_id: string; extra_payments?: string[] }[];
-  stock: {
-    id: string;
-    sku: string | null;
-    name: string;
-    cost_cents: number | null;
-    quantity: number;
-    updated: string;
-    colors: string[];
-    variants: Record<string, number> | null;
-  }[];
+  stock: StockRow[];
+  includedTax: number;
+  defaultFee: number;
   reviews: { id: string; name: string; stars: number; body: string }[];
   returns: {
     id: string;
@@ -30,6 +31,7 @@ type OperationsData = {
 };
 export function Operations({ request, onChange }: { request: AdminRequest; onChange: () => void }) {
   const [product, choose] = useState("");
+  const [mode, setMode] = useState("shared");
   const [data, set] = useState<OperationsData>();
   const [busy, working] = useState(false),
     [message, say] = useState("");
@@ -37,7 +39,10 @@ export function Operations({ request, onChange }: { request: AdminRequest; onCha
     working(true);
     try {
       if (body) await request("/api/admin/operations", { method: "POST", body: JSON.stringify(body) });
-      set((await request<OperationsData>("/api/admin/operations")).data);
+      const next = (await request<OperationsData>("/api/admin/operations")).data;
+      if (!next.waitlist || next.includedTax === undefined) throw new Error("Refresh after the API update.");
+      set(next);
+      setMode(next.stock.find((s) => s.id === product)?.variants ? "variants" : "shared");
       if (body) onChange();
       say(body ? "Saved" : "");
     } catch {
@@ -61,14 +66,62 @@ export function Operations({ request, onChange }: { request: AdminRequest; onCha
         {data && (
           <>
             <p>
-              {data.waiting} waiting for launch · {data.reviews.length} reviews to moderate ·{" "}
-              {data.returns.length} active returns
+              {data.reviews.length} reviews to moderate · {data.returns.length} active returns
             </p>
+            <section className="launch-report" aria-label="Launch waitlist">
+              <h3>Launch waitlist</h3>
+              <div className="waitlist-counts">
+                <span>
+                  <strong>{data.waitlist.people}</strong> people waiting
+                </span>
+                <span>
+                  <strong>{data.waitlist.requests}</strong> pending requests
+                </span>
+                <span>
+                  <strong>{data.waitlist.recent}</strong> added in 7 days
+                </span>
+              </div>
+              {data.waitlist.groups.map((g) => (
+                <div className="interest-row" key={JSON.stringify(g.collection)}>
+                  <span>{g.collection ?? "Whole shop"}</span>
+                  <meter
+                    value={g.requests}
+                    max={data.waitlist.requests}
+                    aria-label={g.collection ?? "Whole shop"}
+                  />
+                  <strong>{g.requests}</strong>
+                </div>
+              ))}
+              <p>
+                Launch and collection emails are{" "}
+                <strong>{data.waitlist.paused ? "paused" : "automatic"}</strong>. Each signup gets one email
+                when matching stock is available. Pausing keeps requests for up to 180 days. Stock alerts and
+                order emails continue.
+              </p>
+              <button
+                disabled={busy}
+                onClick={() => {
+                  if (
+                    data.waitlist.paused &&
+                    !confirm(
+                      "Resume launch and collection emails? Eligible requests will start sending on the next queue run.",
+                    )
+                  )
+                    return;
+                  void update({ kind: "launchMail", id: "launch", paused: !data.waitlist.paused });
+                }}
+              >
+                {data.waitlist.paused ? "Resume launch emails" : "Pause launch emails"}
+              </button>
+            </section>
             {data.issues.map((i) => (
               <article key={i.order_id}>
                 <p role="alert">Check payment for order {i.order_id} against Stripe.</p>
                 {!!i.extra_payments?.length && (
-                  <p>Additional payments recorded for this order include {i.extra_payments.join(", ")}. Check each in Stripe before marking this reviewed.</p>
+                  <p>
+                    Additional payments recorded for this order include {i.extra_payments.join(", ")}. Check
+                    each in Stripe before marking this reviewed.
+                  </p>
                 )}
                 <button
                   disabled={busy}
@@ -83,11 +136,20 @@ export function Operations({ request, onChange }: { request: AdminRequest; onCha
                 </button>
               </article>
             ))}
+            <StockSummary stock={data.stock} tax={data.includedTax} />
             <details>
               <summary>Stock by colour and unit cost</summary>
               <label className="commerce-form">
                 Product
-                <select value={product} onChange={(e) => choose(e.target.value)}>
+                <select
+                  value={product}
+                  onChange={(e) => {
+                    choose(e.target.value);
+                    setMode(
+                      data.stock.find((s) => s.id === e.target.value)?.variants ? "variants" : "shared",
+                    );
+                  }}
+                >
                   <option value="">Select a piece</option>
                   {data.stock.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -107,10 +169,25 @@ export function Operations({ request, onChange }: { request: AdminRequest; onCha
                       f.get("mode") === "variants"
                         ? Object.fromEntries(item.colors.map((c, i) => [c, Number(f.get("c" + i))]))
                         : null;
+                    const counted = variants
+                      ? Object.values(variants).reduce((a, b) => a + b, 0)
+                      : Number(f.get("physical"));
+                    const difference = counted - item.quantity;
                     if (
-                      variants &&
-                      Object.values(variants).reduce((a, b) => a + b, 0) !== item.quantity &&
-                      !confirm("Replace total stock with the sum of these allocations?")
+                      (difference || Boolean(item.variants) !== Boolean(variants)) &&
+                      !confirm(
+                        item.name +
+                          " · " +
+                          (variants ? "By colour" : "Shared") +
+                          " · " +
+                          item.quantity +
+                          " → " +
+                          counted +
+                          " units (" +
+                          (difference > 0 ? "+" : "") +
+                          difference +
+                          "). Save this stock count?",
+                      )
                     )
                       return;
                     await update({
@@ -119,6 +196,7 @@ export function Operations({ request, onChange }: { request: AdminRequest; onCha
                       updated: item.updated,
                       cost: f.get("cost") === "" ? null : Number(f.get("cost")),
                       variants,
+                      ...(!variants ? { counted } : {}),
                     });
                     invalidateCatalog("");
                   }}
@@ -135,24 +213,39 @@ export function Operations({ request, onChange }: { request: AdminRequest; onCha
                   </label>
                   <label>
                     Stock ({item.quantity} units)
-                    <select name="mode" defaultValue={item.variants ? "variants" : "shared"}>
+                    <select name="mode" value={mode} onChange={(e) => setMode(e.target.value)}>
                       <option value="shared">Shared</option>
                       {!!item.colors.length && <option value="variants">By colour</option>}
                     </select>
                   </label>
-                  {item.colors.map((c, i) => (
-                    <label key={c}>
-                      {c}
+                  {mode === "shared" ? (
+                    <label>
+                      Physical count
                       <input
-                        type="number"
-                        min="0"
-                        max="1000000"
                         required
-                        name={"c" + i}
-                        defaultValue={item.variants?.[c] ?? 0}
+                        type="number"
+                        name="physical"
+                        min={0}
+                        max={2147483647}
+                        step={1}
+                        defaultValue={item.quantity}
                       />
                     </label>
-                  ))}
+                  ) : (
+                    item.colors.map((c, i) => (
+                      <label key={c}>
+                        {c}
+                        <input
+                          type="number"
+                          min="0"
+                          max="1000000"
+                          required
+                          name={"c" + i}
+                          defaultValue={item.variants?.[c] ?? 0}
+                        />
+                      </label>
+                    ))
+                  )}
                   <button disabled={busy}>Save stock and cost</button>
                 </form>
               )}
@@ -201,7 +294,9 @@ export function Operations({ request, onChange }: { request: AdminRequest; onCha
               <summary>Delivery by country</summary>
               <p>
                 Enter the base fee in EUR and estimated business days. Unset destinations use the store
-                default.
+                default of €{Number(data.defaultFee).toFixed(2)}.{" "}
+                {destinations.filter((d) => !data.rates.some((r) => r.country === d.code)).length}{" "}
+                destinations have no delivery estimate.
               </p>
               {destinations.map((d) => {
                 const rate = data.rates.find((r) => r.country === d.code);
@@ -212,6 +307,10 @@ export function Operations({ request, onChange }: { request: AdminRequest; onCha
                     onSubmit={(e) => {
                       e.preventDefault();
                       const f = new FormData(e.currentTarget);
+                      if (Number(f.get("min")) > Number(f.get("max"))) {
+                        say(d.name + " minimum days must be no greater than maximum days.");
+                        return;
+                      }
                       void update({
                         kind: "rate",
                         id: d.code,
@@ -221,7 +320,10 @@ export function Operations({ request, onChange }: { request: AdminRequest; onCha
                       });
                     }}
                   >
-                    <strong>{d.name}</strong>
+                    <strong>
+                      {d.name}
+                      {!rate && <small> · Default</small>}
+                    </strong>
                     <label>
                       Fee (€)
                       <input

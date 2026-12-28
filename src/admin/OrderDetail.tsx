@@ -136,7 +136,7 @@ export function OrderDetail({ id, request, back, refresh, canFulfill, canSync }:
                 </li>
               ))}
             </ul>
-            {order.notes && <p>Original note · {order.notes}</p>}
+            {order.notes && <div className="order-notes"><strong>Order note and gift requests</strong><p>{order.notes}</p></div>}
             <p>
               <strong>Fulfillment</strong> ·{" "}
               {order.status === "paid"

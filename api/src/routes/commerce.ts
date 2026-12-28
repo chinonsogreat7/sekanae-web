@@ -1,3 +1,4 @@
+import { getStoreSettings } from "../services/settings-service.js";
 import { readInsights } from "../services/insights.js";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -12,11 +13,13 @@ import { destinations } from "../../../packages/catalog/src/destinations.js";
 
 const id = z.string().min(1).max(200);
 const decision = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("launchMail"), id: z.literal("launch"), paused: z.boolean() }),
   z.object({
     kind: z.literal("inventory"),
     id,
     updated: z.string(),
-    cost: z.number().min(0).max(100000).nullable(),
+    cost: z.number().min(0).max(100000).multipleOf(0.01).nullable(),
+    counted: z.number().int().min(0).max(2147483647).optional(),
     variants: z.record(z.string().max(120), z.number().int().min(0).max(1000000)).nullable(),
   }),
   z.object({ kind: z.literal("resolve"), id }),
@@ -25,7 +28,7 @@ const decision = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("rate"),
     id: id.refine((code) => destinations.some((d) => d.code === code)),
-    amount: z.number().min(0).max(100000),
+    amount: z.number().min(0).max(100000).multipleOf(0.01),
     min: z.number().int().positive().max(365),
     max: z.number().int().positive().max(365),
   }),
@@ -136,7 +139,10 @@ export async function registerCommerce(app: FastifyInstance) {
   });
   app.get("/admin/operations", { preValidation: requireAdmin }, async () => {
     const db = getPool();
+    const settings = await getStoreSettings();
     return ok({
+      includedTax: settings.vatIncluded ? settings.vatRate : 0,
+      defaultFee: settings.defaultShippingAmount,
       issues: (
         await db.query(`select i.order_id, array(
           select e.extra_payment_reference from payment_events e
@@ -144,8 +150,8 @@ export async function registerCommerce(app: FastifyInstance) {
         ) as extra_payments from payment_issues i where i.resolved_at is null order by i.detected_at`)
       ).rows,
       stock: (
-        await db.query(`select p.id,p.name,p.sku,i.quantity,i.variants,i.updated_at::text as updated,p.cost_cents,
- array(select color from product_colors where product_id=p.id order by sort_order) colors from inventory i join products p on p.id=i.product_id where p.active order by p.name`)
+        await db.query(`select p.id,p.name,p.sku,p.price_cents,p.status,i.quantity,a.quantity as available,i.variants,i.updated_at::text as updated,p.cost_cents,
+ array(select color from product_colors where product_id=p.id order by sort_order) colors from inventory i join products p on p.id=i.product_id join available_inventory a on a.product_id=p.id where p.active order by p.name`)
       ).rows,
       rates: await rates(),
       reviews: (
@@ -158,17 +164,43 @@ export async function registerCommerce(app: FastifyInstance) {
           `select i.id,i.order_id,i.product_name,i.color,r.reason,r.status from shop_returns r join order_items i on i.id=r.item_id where r.status in ('requested','approved') order by r.created_at limit 50`,
         )
       ).rows,
-      waiting: Number(
-        (await db.query("select count(*) from shop_notices where topic='launch' or collection is not null"))
-          .rows[0].count,
-      ),
+      waitlist: (
+        await db.query(`
+        select count(*)::int as requests, count(distinct recipient)::int as people,
+          count(*) filter(where created_at >= now()-interval '7 days')::int as recent,
+          exists(select from store_settings where key='launch_mail_paused') as paused,
+          coalesce((select json_agg(g order by g.requests desc, g.collection nulls first) from (
+            select collection, count(*)::int as requests from shop_notices
+            where sent_at is null and (topic='launch' or collection is not null)
+            group by collection
+          ) g),'[]'::json) as groups
+        from shop_notices where sent_at is null and (topic='launch' or collection is not null)
+      `)
+      ).rows[0],
     });
   });
   app.post("/admin/operations", { preValidation: requireAdmin }, async (req, reply) => {
     const data = decision.parse(req.body);
+    if (data.kind === "launchMail" && (!identity(req).sessionId || identity(req).role !== "owner")) {
+      return reply.code(403).send({ error: { message: "Sign in as the owner to change launch emails." } });
+    }
     const saved = await studioTransaction(async (client) => {
-      if (data.kind === "inventory") {
-        await client.query("select id from products where id=$1 for update", [data.id]);
+      let adjustment: { before: number; after: number } | undefined;
+      if (data.kind === "launchMail") {
+        if (data.paused) {
+          await client.query(
+            "insert into store_settings(key,value,updated_by) values('launch_mail_paused','true',$1) on conflict(key) do nothing",
+            [identity(req).email],
+          );
+        } else {
+          await client.query("delete from store_settings where key='launch_mail_paused'");
+        }
+      } else if (data.kind === "inventory") {
+        if (
+          !(await client.query("select id from products where id=$1 and active for update", [data.id]))
+            .rowCount
+        )
+          return false;
         const {
           rows: [row],
         } = await client.query(
@@ -178,7 +210,10 @@ export async function registerCommerce(app: FastifyInstance) {
         if (!row || row.updated !== data.updated) return false;
         const values = data.variants && Object.values(data.variants);
         if (values && !values.length) return false;
-        const total = values ? values.reduce((a, b) => a + b, 0) : row.quantity;
+        if (values && data.counted !== undefined) return false;
+        const total = values ? values.reduce((a, b) => a + b, 0) : (data.counted ?? row.quantity);
+        if (total > 2147483647) return false;
+        adjustment = { before: row.quantity, after: total };
         await client.query("update products set cost_cents=$2 where id=$1", [
           data.id,
           data.cost === null ? null : Math.round(data.cost * 100),
@@ -242,7 +277,11 @@ export async function registerCommerce(app: FastifyInstance) {
           action: "update",
           entityType: "settings",
           entityId: data.id,
-          summary: "Updated " + data.kind + " " + ("status" in data ? data.status : data.id),
+          metadata: adjustment,
+          summary:
+            data.kind === "launchMail"
+              ? (data.paused ? "Paused" : "Resumed") + " launch and collection emails"
+              : "Updated " + data.kind + " " + ("status" in data ? data.status : data.id),
         },
         client,
       );

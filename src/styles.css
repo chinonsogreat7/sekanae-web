@@ -5652,3 +5652,42 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   .custom-select-trigger { font-size: 16px; }
   .mobile-drawer { overflow-y: auto; max-height: 100dvh; }
 }
+
+.piece-viewer {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+body:has(.piece-viewer[open], .studio-preview[open]) { overflow: hidden; }
+.piece-viewer::backdrop { background: #171411; }
+.piece-viewer .gallery-lightbox { padding: 0; }
+.piece-viewer .gallery-lightbox button { z-index: 1; }
+.zoom-scroll { max-width: 100vw; max-height: 78dvh; overflow: auto; overscroll-behavior: contain; }
+.zoom-surface { background: transparent; display: block; padding: 0; border: none; cursor: zoom-in; }
+.zoom-surface img { display: block; width: min(100vw, 1200px); max-width: none; height: 78dvh; max-height: none; object-fit: contain; }
+.zoom-surface[aria-pressed=true] { cursor: zoom-out; }
+.zoom-surface[aria-pressed=true] img { height: auto; width: max(180vw, 1100px); min-height: 100dvh; }
+.piece-guide { border-block: 1px solid var(--line); padding-block: 1rem; margin: 1.2rem 0; }
+.piece-guide summary { cursor: pointer; font-weight: 600; }
+.piece-guide p { font-size: .92rem; line-height: 1.65; }
+.product-gallery, .product-info-panel { min-width: 0; }
+@media (max-width: 700px) {
+  .product-thumbnails { display: flex; overflow-x: auto; padding-bottom: .55rem; }
+  .product-thumbnails button { flex: 0 0 72px; }
+  .piece-viewer .gallery-nav { background: #211e19bf; width: 44px; height: 44px; }
+  .piece-viewer .gallery-nav-prev { left: .5rem; }
+  .piece-viewer .gallery-nav-next { right: .5rem; }
+}
+@media (max-width: 760px) {
+  .piece-viewer .gallery-lightbox p { bottom: 30px; white-space: nowrap; }
+  .piece-viewer .zoom-scroll { max-height: calc(100dvh - 160px); }
+  .zoom-surface[aria-pressed=false] img { height: calc(100dvh - 160px); }
+}
+.profile-wishlist .share-wishlist button { min-height: 44px; }

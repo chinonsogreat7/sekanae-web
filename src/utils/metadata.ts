@@ -19,6 +19,10 @@ export const pages: Record<string, { title: string; description: string }> = {
     "description": "Preview SEKANAE Bridal Atelier pieces for destination weddings, keepsake gifts, ceremony clutches, and refined accessories.",
     "title": "Bridal Atelier"
   },
+  "/wishlist": {
+    "title": "Shared wishlist",
+    "description": "Explore a selection of SEKANAE pieces shared with you."
+  },
   "/cart": {
     "description": "Review selected SEKANAE accessories, gift packaging, shipping, and checkout details.",
     "title": "Your Cart"
@@ -74,7 +78,7 @@ export function metadata(path: string, title?: string, description?: string, ima
     description: description ?? page.description,
     url: siteUrl + path,
     image: image?.startsWith("https://") ? image : defaultImage,
-    robots: studio || noIndex || /^\/(cart|checkout|404)(\/|$)/.test(path) ? "noindex,nofollow" : "index,follow",
+    robots: studio || noIndex || /^\/(cart|checkout|wishlist|404)(\/|$)/.test(path) ? "noindex,nofollow" : "index,follow",
   };
 }
 

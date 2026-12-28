@@ -1,3 +1,5 @@
+import { giftDetails } from "../utils/gift-details";
+import { GiftCard } from "../components/GiftCard";
 import {ResumeCheckout} from "../components/ResumeCheckout";
 import { PromoCodeField } from "../components/PromoCodeField";
 import { CreditCard, LockKeyhole, Truck } from "lucide-react";
@@ -36,6 +38,7 @@ function buildCheckoutAddress(formData: FormData): CheckoutAddress {
 export function CheckoutPage() {
   const {
     cartProducts,
+    toggleGiftWrap,
     currency,
     cartItems,
     customerAccount,
@@ -76,18 +79,11 @@ export function CheckoutPage() {
       const lastName = readFormValue(formData, "lastName");
       const email = (customerAccount?.email ?? readFormValue(formData, "email")).toLowerCase();
       const phone = readFormValue(formData, "phone");
-      const giftWrapItems = cartItems
-        .filter(item => item.giftWrap)
-        .map(item => {
-          const product = cartProducts.find(entry => entry.productId === item.productId)?.product;
-          const quoted = quoteState.quote?.items.find(entry => entry.productId === item.productId);
-          return `${product?.name ?? quoted?.name ?? item.productId} (${item.color})`;
-        });
       const notes = [
         readFormValue(formData, "notes"),
-        hasGiftWrap && readFormValue(formData,"giftMessage") ? "Gift card — "+readFormValue(formData,"giftMessage") : "",
-        giftWrapItems.length > 0 ? `Gift packaging requested for: ${giftWrapItems.join(", ")}.` : "",
+        giftDetails(cartProducts, readFormValue(formData,"giftMessage"), readFormValue(formData,"giftSigner"))
       ].filter(Boolean).join("\n");
+      if (notes.length > 1000) throw new Error("Your packaging list and notes exceed 1,000 characters. Shorten the notes or contact Client Care for a large gift order.");
       const input = {
         currency,
         expectedTotal: quoteState.quote.total,
@@ -191,7 +187,7 @@ export function CheckoutPage() {
               <label>City<input name="city" required autoComplete="address-level2" /></label>
               <label>State / Region (optional)<input name="region" autoComplete="address-level1" /></label>
               <label>Postal code (optional)<input name="postalCode" autoComplete="postal-code" /></label>
-              {hasGiftWrap&&<label className="wide">Personal message for the gift card<textarea name="giftMessage" maxLength={240} placeholder="Write a note to the recipient"/></label>}
+              <GiftCard items={cartProducts} toggle={toggleGiftWrap}/>
               <label className="wide">Order note (optional)<textarea name="notes" maxLength={400} placeholder="Delivery preferences, engraving notes, or timing requests" /></label>
             </div>
             <h2>Payment</h2>
@@ -214,7 +210,7 @@ export function CheckoutPage() {
           <h2>Order Summary</h2>
           {hasCartItems && <PromoCodeField quote={quoteState.quote} loading={quoteState.loading} disabled={isSubmitting} />}
           {hasCartItems ? <QuoteSummary {...quoteState} /> : <p className="summary-note">Add a piece to see delivery and payment options.</p>}
-          {hasGiftWrap && <div><span>Gift packaging</span><strong>Included by request</strong></div>}
+          {hasGiftWrap && <div><span>Gift packaging</span><strong>Requested</strong></div>}
           {hasCartItems && <>
             {checkoutError && <p className="api-status api-status-error" role="alert">{checkoutError}</p>}
             <button className="primary-button" form="delivery-form" type="submit" disabled={isSubmitting || !quoteState.quote?.canCheckout}>

@@ -20,6 +20,14 @@ test("checkout retries keep one order, payment session and stock movement", { sk
   const { registerErrorHandler } = await import("../src/http.js");
   const { config } = await import("../src/config.js");
   const { getPool, closePool } = await import("../src/db/pool.js");
+  const mail: {to:string;subject:string;text:string}[] = [];
+  config.RESEND_API_KEY = "local-fake";
+  config.ADMIN_EMAIL = "studio@example.test";
+  t.mock.method(globalThis,"fetch", async (url: string, options: RequestInit) => {
+    assert.equal(url,"https://api.resend.com/emails");
+    mail.push(JSON.parse(String(options.body)));
+    return Response.json({ id: "mail-" + mail.length });
+  });
   const app = Fastify();
   registerErrorHandler(app);
   await app.register(registerOrderRoutes);
@@ -38,6 +46,7 @@ test("checkout retries keep one order, payment session and stock movement", { sk
     checkoutKey: key, customer: { name: "Test Shopper", email },
     shippingAddress: { country: "Malta", city: "Valletta", line1: "1 Test Street" },
     currency: "EUR", expectedTotal: 640,
+    notes: "Gift packaging requested for 1 × Monde Structured Top Handle (Ivory).\nGift card — Congratulations!\nFrom Alex",
     items: [{ productId: "p-001", color: "Ivory", quantity: 1 }],
   };
   const post = (url: string, body: object) => app.inject({ method: "POST", url, payload: body });
@@ -153,6 +162,14 @@ test("checkout retries keep one order, payment session and stock movement", { sk
       assert.equal(receipt.json().data.id, order.id);
     }
     assert.equal((await getCustomerCartFromDatabase(email))?.items.length, 0);
+    await t.test("order and paid emails are delivered once per recipient and gift details reach Studio", async () => {
+      const events=await pool.query("select template,status from email_events where order_id=$1 order by template",[order.id]);
+      assert.deepEqual(events.rows,["admin_order_created","admin_order_paid","customer_order_received","customer_payment_confirmed"].map(template=>({template,status:"sent"})));
+      assert.equal(mail.filter(m=>m.to===email).length,2);
+      assert.equal(mail.filter(m=>m.to===config.ADMIN_EMAIL).length,2);
+      assert.ok(mail.some(m=>m.to===email && m.text.includes("Your payment is confirmed.")));
+      assert.equal((await pool.query("select notes from orders where id=$1",[order.id])).rows[0].notes,payload.notes);
+    });
     await replaceCustomerCartInDatabase(email, "EUR", [{ ...payload.items[0], giftWrap: false, color: "Espresso" }]);
     const { trackCheckoutSession } = await import("../src/repositories/payment-repository.js");
     await trackCheckoutSession(order.id, session.id, true);
