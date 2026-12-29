@@ -56,6 +56,8 @@ test("the cutover updates only three URLs and the cookie mode and refuses partia
   const current = blueprint.replaceAll("value: https://api.sekanae.co", "value: https://sekanae-api.onrender.com")
     .replace(/(key: CROSS_SITE_COOKIES\s+value: )"false"/, '$1"true"');
   const next = activate(current);
+  assert.equal(blueprint, next, "production must use the same-site API and cookie settings");
+  assert.match(blueprint, /connect-src [^"]*https:\/\/api\.sekanae\.co(?: |")/);
   assert.equal(next.match(/value: https:\/\/api\.sekanae\.co/g)?.length, 3);
   assert.match(next, /CROSS_SITE_COOKIES\s+value: "false"/);
   assert.equal(next.split("\n").filter((line, i) => line !== current.split("\n")[i]).length, 4);

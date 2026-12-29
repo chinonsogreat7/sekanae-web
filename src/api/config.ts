@@ -9,5 +9,5 @@ export function getApiBaseUrl() {
     return "";
   }
 
-  return "https://sekanae-api.onrender.com";
+  return "https://api.sekanae.co";
 }

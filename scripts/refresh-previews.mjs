@@ -1,5 +1,5 @@
 import { catalogSignature } from "./catalog-signature.mjs";
-const api = process.env.API_PUBLIC_URL || "https://sekanae-api.onrender.com";
+const api = process.env.API_PUBLIC_URL || "https://api.sekanae.co";
 const release = await fetch("https://sekanae.co/release.json", { signal: AbortSignal.timeout(40000) }).then(
   (r) => r.json(),
 );

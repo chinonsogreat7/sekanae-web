@@ -83,7 +83,7 @@ services:
         destination: /index.html
     envVars:
       - key: VITE_API_URL
-        value: https://sekanae-api.onrender.com
+        value: https://api.sekanae.co
 
   - type: web
     name: sekanae-api
@@ -100,11 +100,11 @@ services:
       - key: NODE_ENV
         value: production
       - key: CROSS_SITE_COOKIES
-        value: "true"
+        value: "false"
       - key: DATABASE_URL
         sync: false
       - key: API_PUBLIC_URL
-        value: https://sekanae-api.onrender.com
+        value: https://api.sekanae.co
       - key: ADMIN_API_KEY
         sync: false
       - key: RESEND_API_KEY
@@ -163,7 +163,7 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: API_PUBLIC_URL
-        value: https://sekanae-api.onrender.com
+        value: https://api.sekanae.co
       - key: WEB_ORIGIN
         value: https://sekanae.co
       - key: RESEND_API_KEY
