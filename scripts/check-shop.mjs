@@ -4,7 +4,7 @@ const policy = readFileSync(new URL("../render.yaml", import.meta.url), "utf8")
   .match(/name: Content-Security-Policy\s+value: "([^"]+)"/)?.[1];
 if (!policy) throw Error("Missing storefront security policy in render.yaml");
 const web = process.env.WEB_ORIGIN || "https://sekanae.co";
-const api = process.env.API_PUBLIC_URL || "https://sekanae-api.onrender.com";
+const api = process.env.API_PUBLIC_URL || "https://api.sekanae.co";
 let failed = false;
 if (process.env.DEPLOYED_SHA) {
   const expected = process.env.DEPLOYED_SHA;

@@ -1,5 +1,5 @@
 import { destinations } from "../packages/catalog/src/destinations.js";
-const origin = process.env.API_PUBLIC_URL || "https://sekanae-api.onrender.com";
+const origin = process.env.API_PUBLIC_URL || "https://api.sekanae.co";
 
 async function read<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(origin + "/api/" + path, {

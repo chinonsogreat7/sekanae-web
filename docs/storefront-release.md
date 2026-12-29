@@ -9,8 +9,8 @@
 
 ## Browser sessions
 
-- Prefer a same-site HTTPS API such as `api.sekanae.co` after DNS and TLS are configured. Set `CROSS_SITE_COOKIES=false` there and update `API_PUBLIC_URL`, `VITE_API_URL` and the static site's CSP connection allowlist together.
-- The current Render API hostname is cross-site. The blueprint sets `CROSS_SITE_COOKIES=true` for Secure, HttpOnly, SameSite=None partitioned cookies. Test sign-in, reload, switching accounts, two-tab sign-out and Stripe return in Safari, Chrome and Firefox before release. If cookies are blocked, use a first-party host. Guest checkout remains available.
+- Production uses `https://api.sekanae.co` for `VITE_API_URL` and `API_PUBLIC_URL`. With `CROSS_SITE_COOKIES=false`, customer and Studio cookies are Secure, HttpOnly, host-only and SameSite=Lax. Existing sessions and browser trust on the Render hostname require fresh sign-in on the new host.
+- Verify catalogue and session requests in a fresh browser against the custom host. Test sign-in, reload, switching accounts, two-tab sign-out and Stripe return. Keep the Render host reachable for existing signed webhooks, saved unsubscribe links and clients with a cached build.
 - Browser calls to Studio and customer endpoints send credentials and the `X-Sekanae-Client` header. Login responses no longer expose tokens. Admin sign-out uses `DELETE /api/admin/session`. Customer validation and logout use empty POSTs to `/api/customer/auth/session` and `/api/customer/auth/sign-out`. The server integration key remains a separate bearer credential.
 - Inspect the deployed referrer, framing, content-type and permissions headers. Review CSP report-only warnings in staging for catalog media, Studio uploads, payment navigation and sign-in before enforcing the policy. Scrub URL parameters from edge and analytics logs. The API logger records route templates.
 
