@@ -6,21 +6,22 @@ const domain = "https://api.sekanae.co";
 const legacy = "https://sekanae-api.onrender.com";
 const storefront = "https://sekanae.co";
 
-export async function checkDomain(request = fetch) {
-  async function probe(host, path, origin, expected = 200, method = "GET", headers = {}) {
-    const response = await request(host + path, {
-      method, headers: { Origin: origin, ...headers }, redirect: "error",
-      signal: AbortSignal.timeout(45000), cache: "no-store",
-    });
-    if (response.status !== expected ||
-        response.headers.get("access-control-allow-origin") !== origin ||
-        response.headers.get("access-control-allow-credentials") !== "true") {
-      throw Error("Unexpected response or credentials policy for " + origin + " on " + path);
-    }
-    return response;
+async function probe(request, host, path, origin, expected = 200, method = "GET", headers = {}) {
+  const response = await request(host + path, {
+    method, headers: { Origin: origin, ...headers }, redirect: "error",
+    signal: AbortSignal.timeout(15000), cache: "no-store",
+  });
+  if (response.status !== expected ||
+      response.headers.get("access-control-allow-origin") !== origin ||
+      response.headers.get("access-control-allow-credentials") !== "true") {
+    throw Error("Unexpected response or credentials policy for " + origin + " on " + path);
   }
-  async function checkSession(origin, path, method, expectedCode) {
-    const preflight = await probe(domain, path, origin, 204, "OPTIONS", {
+  return response;
+}
+
+export async function checkBrowserAccess(host, origin, request = fetch) {
+  async function checkSession(path, method, expectedCode) {
+    const preflight = await probe(request, host, path, origin, 204, "OPTIONS", {
       "Access-Control-Request-Method": method,
       "Access-Control-Request-Headers": "content-type,x-sekanae-client",
     });
@@ -29,22 +30,28 @@ export async function checkDomain(request = fetch) {
     if (!permits("methods", method.toLowerCase()) || !permits("headers", "content-type") ||
         !permits("headers", "x-sekanae-client")) throw Error("Incomplete session preflight on " + path);
     // The customer POST only validates an existing cookie. No credentials are sent.
-    const anonymous = await probe(domain, path, origin, 401, method, { "X-Sekanae-Client": "storefront" });
+    const anonymous = await probe(request, host, path, origin, 401, method, { "X-Sekanae-Client": "storefront" });
     const noStore = anonymous.headers.get("cache-control")?.split(",").some(v => v.trim().toLowerCase() === "no-store");
     if (!noStore || (await anonymous.json()).error?.code !== expectedCode)
       throw Error("Unexpected anonymous session response on " + path);
   }
+  await Promise.all([
+    checkSession("/api/customer/auth/session", "POST", "SESSION_NOT_FOUND"),
+    checkSession("/api/admin/session", "GET", "UNAUTHORIZED"),
+  ]);
+}
+
+export async function checkDomain(request = fetch) {
   const revisions = await Promise.all([legacy, domain].map(async host => {
-    const { status, revision } = await (await probe(host, "/ready", storefront)).json();
+    const { status, revision } = await (await probe(request, host, "/ready", storefront)).json();
     if (status !== "ready" || !/^[a-f0-9]{40}$/.test(revision)) throw Error("Missing ready revision");
     return revision;
   }));
   if (revisions[0] !== revisions[1]) throw Error("API revisions differ");
   for (const origin of [storefront, "https://www.sekanae.co"]) {
-    const products = await (await probe(domain, "/api/products?limit=1", origin)).json();
+    const products = await (await probe(request, domain, "/api/products?limit=1", origin)).json();
     if (!Array.isArray(products.data)) throw Error("Unexpected catalog");
-    await checkSession(origin, "/api/customer/auth/session", "POST", "SESSION_NOT_FOUND");
-    await checkSession(origin, "/api/admin/session", "GET", "UNAUTHORIZED");
+    await checkBrowserAccess(domain, origin, request);
   }
   return revisions[0];
 }

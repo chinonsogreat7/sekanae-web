@@ -1,0 +1,28 @@
+name: Render database exports
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '36 3 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: render-daily-export
+  cancel-in-progress: false
+jobs:
+  export:
+    if: github.ref == 'refs/heads/main' && vars.ENABLE_RENDER_EXPORTS == 'true'
+    environment: render-backups
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /scripts/render-export.mjs
+      - name: Request and verify a daily export on Render
+        run: node scripts/render-export.mjs
+        env:
+          RENDER_EXPORT_KEY: ${{ secrets.RENDER_EXPORT_KEY }}
+          RENDER_POSTGRES_ID: ${{ secrets.RENDER_POSTGRES_ID }}
