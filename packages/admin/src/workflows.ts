@@ -6,6 +6,23 @@ export const productSkuSchema = z.string().trim()
   .toUpperCase();
 export const orderStatuses = ["pending", "paid", "processing", "fulfilled", "cancelled", "refunded"] as const;
 export const paymentStatuses = ["unpaid", "requires_action", "paid", "failed", "refunded"] as const;
+export const deliveryOutcomes = ["delivered", "delivery_delayed", "bounced", "complained", "failed", "suppressed"] as const;
+export type EmailDelivery = {
+  status: "sent" | "failed" | "skipped";
+  at: string;
+  providerIdPresent: boolean;
+  outcome?: typeof deliveryOutcomes[number] | null;
+  occurredAt?: string | null;
+};
+export type EmailReport = {
+  webhookConfigured: boolean;
+  lastEvent: string | null;
+  testRecipient?: string;
+  testEnabled: boolean;
+  latestTest: EmailDelivery | null;
+  counts: { delivered: number; waiting: number; delayed: number; problems: number; skipped: number };
+  recent: (EmailDelivery & { template: string; orderId: string | null })[];
+};
 export type CheckoutEvidence = {
   webhooks: {
     id: string;
@@ -13,7 +30,7 @@ export type CheckoutEvidence = {
     at: string;
   }[];
   browserReturn: boolean;
-  confirmations: { status: "sent" | "failed" | "skipped"; at: string; providerIdPresent: boolean }[];
+  confirmations: EmailDelivery[];
 };
 const date = z.string().refine((value) => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value), "Choose a valid date.");
 export const orderFiltersSchema = z.object({

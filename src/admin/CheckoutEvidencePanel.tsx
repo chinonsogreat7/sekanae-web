@@ -1,10 +1,5 @@
 import type { CheckoutEvidence } from "../../packages/admin/src/workflows";
-
-function confirmationStatus({ status, providerIdPresent }: CheckoutEvidence["confirmations"][number]) {
-  if (status === "failed") return "Failed";
-  if (status === "skipped") return "Skipped";
-  return providerIdPresent ? "Accepted by Resend" : "Sent status without a provider ID";
-}
+import { deliveryLabel } from "./email-delivery";
 
 export function CheckoutEvidencePanel({ webhooks, browserReturn, confirmations }: CheckoutEvidence) {
   return (
@@ -22,10 +17,11 @@ export function CheckoutEvidencePanel({ webhooks, browserReturn, confirmations }
       {!confirmations.length && <p>No matching confirmation email recorded.</p>}
       {confirmations.map((entry, i) => (
         <p key={entry.at + i}>
-          {confirmationStatus(entry)} · <time dateTime={entry.at}>{new Date(entry.at).toLocaleString()}</time>
+          {deliveryLabel(entry)} · <time dateTime={entry.occurredAt ?? entry.at}>{new Date(entry.occurredAt ?? entry.at).toLocaleString()}</time>
+          {entry.outcome && <small> · Accepted by Resend {new Date(entry.at).toLocaleString()}</small>}
         </p>
       ))}
-      <small>Check Resend or the recipient’s inbox to verify delivery.</small>
+      <small>Delivery confirms that the receiving mail server accepted the message. Inbox placement and reading remain private.</small>
     </details>
   );
 }

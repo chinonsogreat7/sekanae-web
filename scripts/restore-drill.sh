@@ -54,6 +54,7 @@ begin
   then raise exception 'Restored inventory or order consistency check failed'; end if;
   perform 1 from shop_notices limit 1;
   perform provider_message_id from email_events limit 1;
+  perform outcome from studio_email_delivery limit 1;
   perform extra_payment_reference from payment_events limit 1;
   perform 1 from shipping_rates limit 1;
   perform 1 from studio_passkeys limit 1;

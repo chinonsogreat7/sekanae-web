@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
 import type Stripe from "stripe";
+import { verifyEmailDelivery } from "./helpers/email-delivery.js";
 
 const database = process.env.STUDIO_TEST_DATABASE_URL;
 test("Studio operations", { skip: !database }, async (t) => {
@@ -45,6 +46,9 @@ test("Studio operations", { skip: !database }, async (t) => {
         ],
       );
     }
+    await t.test("Resend reports signed outcomes once, even before local acceptance", async () => {
+      await verifyEmailDelivery(app, pool, ids[0], headers);
+    });
     await t.test("paid revenue and customer spend remain in original currencies", async () => {
       const totals = { EUR: 1280, USD: 640 };
       assert.deepEqual((await get("dashboard")).json().data.metrics.revenue, totals);
@@ -144,6 +148,7 @@ test("Studio operations", { skip: !database }, async (t) => {
       const signed = await login(owner, currentPassword);
       assert.equal(signed.statusCode, 200, signed.body);
       const first = cookieOf(signed);
+      assert.equal((await request("email-delivery/test", first, "POST", {})).statusCode, 403);
       assert.equal((await login(owner, currentPassword, { trustDevice: true })).statusCode, 400);
       assert.equal(
         (await request("security/recovery-codes", first, "POST", { currentPassword, code: "000000" }))
@@ -157,6 +162,36 @@ test("Studio operations", { skip: !database }, async (t) => {
       const enabled = await request("security/authenticator", first, "POST", { currentPassword, code });
       assert.equal(enabled.statusCode, 200, enabled.body);
       const admin = cookieOf(enabled);
+      await auth.test("owner delivery test is fixed to the configured mailbox and rate limited", async (check) => {
+        const { config } = await import("../src/config.js");
+        const recipient = "test-inbox@example.test";
+        const old = { RESEND_TEST_EMAIL: config.RESEND_TEST_EMAIL, RESEND_API_KEY: config.RESEND_API_KEY };
+        config.RESEND_TEST_EMAIL = recipient;
+        config.RESEND_API_KEY = "synthetic-only";
+        const message = randomUUID();
+        const mock = check.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+          assert.equal(url, "https://api.resend.com/emails");
+          const body = JSON.parse(String(init.body));
+          assert.equal(body.to, recipient);
+          assert.match(body.subject, /Studio delivery test/);
+          return Response.json({ id: message });
+        });
+        try {
+          const send = (email: string) => request("email-delivery/test", admin, "POST", { recipient: email });
+          assert.equal((await send("other@example.test")).statusCode, 409);
+          const results = await Promise.all([send(recipient), send(recipient)]);
+          assert.deepEqual(results.map(r => r.statusCode).sort(), [200,429]);
+          assert.equal(results.find(r => r.statusCode === 200)?.json().data.accepted, true);
+          assert.equal(mock.mock.callCount(), 1);
+          const report = (await request("email-delivery", admin)).json().data;
+          assert.equal(report.testRecipient, recipient);
+          assert.equal(report.latestTest.status, "sent");
+          assert.equal(report.latestTest.orderId, null);
+          assert.ok(!JSON.stringify(report).includes(message));
+        } finally {
+          Object.assign(config, old);
+        }
+      });
       const initialCodes: string[] = enabled.json().data.recoveryCodes;
       assert.equal(new Set(initialCodes).size, 10);
       assert.equal((await request("security", admin)).json().data.recoveryCodesRemaining, 10);
@@ -207,6 +242,8 @@ test("Studio operations", { skip: !database }, async (t) => {
       assert.equal((await request("security/devices/" + staffDevice.id, admin, "DELETE")).statusCode, 404);
       assert.equal((await login(staff, temporary)).statusCode, 401);
       const support = cookieOf(activation);
+      assert.equal((await request("email-delivery", support)).statusCode, 403);
+      assert.equal((await request("email-delivery/test", support, "POST", {})).statusCode, 403);
       const detail = "orders/" + ids[1];
       assert.deepEqual((await request(detail, admin)).json().data.evidence,
         { webhooks: [], browserReturn: false, confirmations: [] });

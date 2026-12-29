@@ -25,7 +25,17 @@ Run `npm run typecheck`, `npm run lint`, `npm run api:build`, `npm run build`, `
 
 In Studio, sign in as the owner, open the paid order and expand **Webhook and confirmation email**. Match the event type and ID to the Checkout completion or asynchronous payment success in the correct Stripe account and mode. A browser return can settle the order independently. Studio omits events flagged as additional payments. Reconcile these separately under **Stock, payments and client care**.
 
-The list matches payment confirmations to both the order ID and the customer’s checkout email. An accepted entry means Resend returned a message ID. Look for a matching delivery event or check the receiving inbox before claiming delivery. A missing record leaves the outcome unverified. Viewing an order never retries a payment or resends mail.
+The list matches payment confirmations to both the order ID and the customer’s checkout email. An accepted entry means Resend returned a message ID. A signed delivery event confirms acceptance by the receiving mail server. Check the recipient’s inbox separately for inbox placement. A missing record leaves the outcome unverified. Viewing an order never retries a payment or resends mail.
+
+### Email delivery
+
+1. Deploy the API with migration 031. The webhook returns 503 until the signing secret and database are available. Existing sends keep working. Keep the migration in place during a rollback.
+2. In the production Resend team for `sekanae.co`, create one [webhook](https://resend.com/docs/webhooks/introduction) at `https://api.sekanae.co/api/resend/webhook`. Select only `email.delivered`, `email.delivery_delayed`, `email.bounced`, `email.failed`, `email.suppressed` and `email.complained`. Leave opens and clicks off.
+3. Copy the endpoint signing secret directly into `RESEND_WEBHOOK_SECRET` on the Render API service. Keep it separate from the sending API key and all frontend variables. Set `RESEND_TEST_EMAIL` to a controlled inbox if needed. Neither value belongs in the repository. Apply the environment update and verify readiness.
+4. Sign in as the owner using the authenticator. In **Dashboard → Email delivery**, select **Review email delivery** and check the displayed address. **Send one test email** sends one diagnostic message without creating an order or charge. Tests require a verified owner session, allow one request every five minutes and are disabled in staging. If your browser is trusted, use **Account & access → Verify authenticator** first.
+5. Select **Refresh delivery**. Match the test reference in the inbox and confirm both the Resend endpoint response and Studio outcome. If delivery is unconfirmed, inspect the [webhook attempts](https://resend.com/webhooks) and replay a failed event after correcting the cause. Refreshing the report never resends a message. Keep production mail disabled for test fixtures.
+
+The owner dashboard counts recorded Resend sends over 30 days and lists the latest 12. The order panel shows each payment confirmation separately. The server verifies the original body with Svix, deduplicates by event ID and joins by provider message ID even when the event arrives before the send record. The delivery table stores only IDs, outcome and timestamps. A delayed event cannot override a final result. A spam complaint remains visible. Historical confirmations without a delivery event remain unconfirmed.
 
 ### Release checks
 

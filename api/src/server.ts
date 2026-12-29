@@ -33,6 +33,8 @@ import { registerNewsletterRoutes } from "./routes/newsletter.js";
 import { registerOrderRoutes } from "./routes/orders.js";
 import { registerPaymentRoutes } from "./routes/payments.js";
 import { registerStripeWebhookRoutes } from "./routes/stripe-webhook.js";
+import { registerResendWebhook } from "./routes/resend-webhook.js";
+import { registerEmailDelivery } from "./routes/admin-email-delivery.js";
 
 import { browserPolicy, webOrigins } from "./auth/browser.js";
 
@@ -111,8 +113,8 @@ export async function buildServer() {
     reply.header("Cache-Control","no-store");
     try {
       const probe = {
-        text: `select orders.checkout_request_hash, payment_events.extra_payment_reference, products.sku
-          from shop_notices, available_inventory, studio_passkeys, shop_returns, product_views, orders, payment_events, products limit 0`,
+        text: `select orders.checkout_request_hash, payment_events.extra_payment_reference, products.sku, studio_email_delivery.outcome
+          from shop_notices, available_inventory, studio_passkeys, shop_returns, product_views, orders, payment_events, products, studio_email_delivery limit 0`,
         query_timeout: 3000,
       };
       await getPool().query(probe);
@@ -160,6 +162,8 @@ export async function buildServer() {
   await app.register(registerCartReminderRoutes, { prefix: "/api" });
   await app.register(registerPaymentRoutes, { prefix: "/api" });
   await app.register(registerStripeWebhookRoutes, { prefix: "/api" });
+  await app.register(registerResendWebhook, { prefix: "/api" });
+  await app.register(registerEmailDelivery, { prefix: "/api" });
   await app.register(registerPasskeys,{prefix:"/api"});
   await app.register(registerAdminAuthRoutes, { prefix: "/api" });
   await app.register(registerAdminWorkflowRoutes, { prefix: "/api" });
