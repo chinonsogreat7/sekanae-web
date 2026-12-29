@@ -18,6 +18,7 @@ import { OrderDetail } from "./OrderDetail";
 import { listenForSignOut, notifySignOut, sessionFetch } from "../api/session";
 import { ArchivedCatalogPanel } from "./ArchivedCatalogPanel";
 import { AdminGlobalSearch } from "./AdminGlobalSearch";
+import { EmailDeliveryPanel } from "./EmailDeliveryPanel";
 import { OrderFiltersPanel } from "./OrderFiltersPanel";
 import { emptyOrderFilters, lowStockThreshold, productSkuSchema, type OrderFilters } from "../../packages/admin/src/workflows";
 import { BulkProductImportPanel } from "./BulkProductImportPanel";
@@ -2103,6 +2104,7 @@ function Studio({reset}: {reset:()=>void}) {
           </article>
         </section>
         <Operations request={readAdmin} onChange={() => { void readDashboard(); void readProducts(); }} />
+        {role === "owner" && <EmailDeliveryPanel request={readAdmin} adminBase={adminBase} />}
       </>
     );
   }

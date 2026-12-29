@@ -109,6 +109,10 @@ services:
         sync: false
       - key: RESEND_API_KEY
         sync: false
+      - key: RESEND_WEBHOOK_SECRET
+        sync: false
+      - key: RESEND_TEST_EMAIL
+        sync: false
       - key: EMAIL_FROM
         sync: false
       - key: ADMIN_EMAIL

@@ -29,6 +29,8 @@ const envSchema = z.object({
   DATABASE_URL: z.string().url().optional(),
   SENTRY_DSN: z.string().url().optional(),
   RESEND_API_KEY: z.string().min(1).optional(),
+  RESEND_WEBHOOK_SECRET: z.string().trim().optional(),
+  RESEND_TEST_EMAIL: z.string().trim().email().optional(),
   DEPLOYMENT_STAGE: z.string().optional(),
   STAGING_AUTH_EMAIL: z.string().trim().email().toLowerCase().optional(),
   STAGING_AUTH_RESEND_API_KEY: z.string().min(1).optional(),

@@ -498,6 +498,8 @@ export const openApiSchemas = {
           confirmations: { type: "array", items: { type: "object", properties: {
             status: { type: "string", enum: ["sent", "failed", "skipped"] }, at: { type: "string", format: "date-time" },
             providerIdPresent: { type: "boolean" },
+            outcome: { type: "string", nullable: true },
+            occurredAt: { type: "string", format: "date-time", nullable: true },
           } } },
         } },
       },

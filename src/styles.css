@@ -2090,6 +2090,14 @@ p {
   margin-top: 18px;
 }
 
+.checkout-layout .summary-card .primary-button:disabled {
+  color: var(--surface);
+  background: var(--muted);
+  border-color: var(--muted);
+  opacity: 1;
+  transform: none;
+}
+
 .checkout-gate {
   margin-top: 18px;
 }

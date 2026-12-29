@@ -13,6 +13,8 @@ export function AdminGlobalSearch({ request, products, adminBase, role }: { role
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const showResults = open && query.trim().length >= 2;
   const latestRequest = useRef(request);
   useEffect(() => { latestRequest.current = request; }, [request]);
   useEffect(() => {
@@ -41,13 +43,19 @@ export function AdminGlobalSearch({ request, products, adminBase, role }: { role
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [query, products, adminBase, role]);
   const label = "Search " + ["products","orders","customers"].filter(section => canView(role,section)).join(", ");
-  return <div className="admin-global-search" onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
+  return <div className="admin-global-search" onKeyDown={(event) => {
+    if (event.key === "Escape" && showResults) {
+      event.preventDefault();
+      input.current?.focus();
+      setOpen(false);
+    }
+  }} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
     <label className="admin-search"><Search size={16} aria-hidden="true" />
-      <input type="search" aria-label={label} aria-controls="admin-search-results" aria-expanded={open && query.trim().length >= 2}
+      <input ref={input} type="search" aria-label={label} aria-controls={showResults ? "admin-search-results" : undefined}
         placeholder="Search Studio" value={query} onFocus={() => setOpen(true)}
         onChange={(event) => { setQuery(event.target.value); setOpen(true); setLoading(event.target.value.trim().length >= 2); setResults([]); setError(""); }} />
     </label>
-    {open && query.trim().length >= 2 && <section id="admin-search-results" className="admin-search-results" aria-label="Search results">
+    {showResults && <section id="admin-search-results" className="admin-search-results" aria-label="Search results">
       <p role="status">{loading ? "Searching…" : error || (results.length ? `${results.length} result${results.length === 1 ? "" : "s"} · up to 5 per category` : "No matching products, orders or customers.")}</p>
       {!loading && !error && ["Products", "Orders", "Customers"].map((group) => {
         const items = results.filter((result) => result.group === group);

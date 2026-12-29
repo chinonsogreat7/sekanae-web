@@ -33,6 +33,7 @@ const migrationFiles = [
   "028_passkeys.sql",
   "029_checkout_reconciliation.sql",
   "030_product_sku.sql",
+  "031_email_delivery.sql",
 ];
 
 async function migrate() {

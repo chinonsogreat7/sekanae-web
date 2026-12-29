@@ -49,9 +49,9 @@ async function checkoutEvidence(id: string, customerEmail: string) {
         and event_type='checkout.session.success_return' and extra_payment_reference is null
     ) as "browserReturn", array(
       select json_build_object('status', status, 'at', created_at,
-        'providerIdPresent', nullif(trim(provider_message_id),'') is not null)
-      from email_events where order_id=$1 and template='customer_payment_confirmed'
-        and provider='resend' and lower(trim(recipient))=lower(trim($2::text))
+        'providerIdPresent', provider_id_present, 'outcome', outcome, 'occurredAt', occurred_at)
+      from studio_email_delivery where order_id=$1 and template='customer_payment_confirmed'
+        and lower(trim(recipient))=lower(trim($2::text))
       order by created_at desc
     ) as confirmations`, [id, customerEmail]);
   return evidence;

@@ -21,6 +21,17 @@ import { ProductImage } from "../src/components/ProductImage";
 import { TrustBrowserField } from "../src/admin/SecurityPanel";
 import { RecoveryCodesDialog } from "../src/admin/RecoveryCodesDialog";
 import { CheckoutEvidencePanel } from "../src/admin/CheckoutEvidencePanel";
+import { AdminGlobalSearch } from "../src/admin/AdminGlobalSearch";
+
+test("Studio search has a native label and references results only while they exist", () => {
+  const html = renderToStaticMarkup(createElement(AdminGlobalSearch, {
+    adminBase: "/sekanae-studio", role: "owner", products: [],
+    request: async () => { throw new Error("An empty search should not fetch results"); },
+  }));
+  assert.match(html, /type="search"/);
+  assert.match(html, /aria-label="Search products, orders, customers"/);
+  assert.doesNotMatch(html, /aria-expanded|aria-controls|id="admin-search-results"/);
+});
 
 test("Studio keeps browser returns, Stripe events and email acceptance distinct", () => {
   const at = "2026-01-10T12:00:00Z";
@@ -45,6 +56,19 @@ test("Studio keeps browser returns, Stripe events and email acceptance distinct"
   assert.match(html, /Skipped/);
   assert.match(html, /Failed/);
   assert.doesNotMatch(html, /delivered/i);
+});
+
+test("Studio shows mail server delivery only with a matching event and distinguishes exceptions", () => {
+  const at = "2026-01-10T12:00:00Z";
+  const occurredAt = "2026-01-10T12:01:00Z";
+  const outcomes = ["delivered", "delivery_delayed", "bounced", "suppressed", "failed", "complained"] as const;
+  const html = renderToStaticMarkup(createElement(CheckoutEvidencePanel, {
+    browserReturn: false, webhooks: [],
+    confirmations: outcomes.map(outcome => ({ status: "sent", at, providerIdPresent: true, outcome, occurredAt })),
+  }));
+  assert.equal(html.match(/Delivered to mail server/g)?.length, 1);
+  for (const state of ["Delivery delayed", "Bounced", "Suppressed", "Delivery failed", "Spam complaint", occurredAt])
+    assert.ok(html.includes(state));
 });
 
 test("Studio browser trust is an explicit choice and recovery codes have a labelled save dialog", () => {
