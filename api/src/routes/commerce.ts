@@ -1,4 +1,5 @@
 import { getStoreSettings } from "../services/settings-service.js";
+import { config } from "../config.js";
 import { readInsights } from "../services/insights.js";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -143,6 +144,7 @@ export async function registerCommerce(app: FastifyInstance) {
     return ok({
       includedTax: settings.vatIncluded ? settings.vatRate : 0,
       defaultFee: settings.defaultShippingAmount,
+      apiMonitoringConfigured: Boolean(config.SENTRY_DSN),
       issues: (
         await db.query(`select i.order_id, array(
           select e.extra_payment_reference from payment_events e

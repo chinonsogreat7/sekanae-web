@@ -60,6 +60,7 @@ export function Footer() {
           <input
             id="newsletter-email"
             type="email"
+            autoComplete="email"
             placeholder="Email address"
             value={email}
             onChange={(event) => setEmail(event.target.value)}

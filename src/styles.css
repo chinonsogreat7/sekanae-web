@@ -4886,6 +4886,9 @@ body {
 .nav-shell > .brand-mark {
   grid-column: 2;
   grid-row: 1;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   justify-self: center;
   font-size: clamp(1.35rem, 2.4vw, 2rem);
   letter-spacing: 0.28em;
@@ -5220,7 +5223,7 @@ body {
 
 .newsletter {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   text-align: center;
   gap: 14px;
@@ -5252,17 +5255,22 @@ body {
 
 .newsletter-form {
   width: min(520px, 100%);
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-width: 0;
 }
 
 .newsletter-form input {
-  min-height: 38px;
+  min-width: 0;
+  width: 100%;
+  font-size: 16px;
+  min-height: 44px;
   border-color: var(--line);
   background: var(--surface);
   color: var(--espresso);
 }
 
 .newsletter-form button {
-  min-height: 38px;
+  min-height: 44px;
   background: var(--black);
   color: #fff;
   border-color: var(--black);
@@ -5281,6 +5289,21 @@ body {
   font-weight: 800;
   letter-spacing: 0.05em;
   text-transform: uppercase;
+}
+
+.footer-grid div {
+  gap: 4px;
+}
+
+.footer-grid a,
+.footer-grid span {
+  min-height: 32px;
+}
+
+@media (pointer: coarse) {
+  .footer-grid a {
+    min-height: 44px;
+  }
 }
 
 .footer-brand {
@@ -5600,6 +5623,11 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
   transform: translateY(-160%);
 }
 .skip-link:focus { transform: none; }
+.newsletter-form input::placeholder,
+.notice-signup input::placeholder {
+  color: #706158;
+  opacity: 1;
+}
 :where(main, h1)[tabindex="-1"]:focus { outline: none; }
 :where(button, a, input, textarea, select):focus-visible {
   outline: 2px solid var(--gold-text);

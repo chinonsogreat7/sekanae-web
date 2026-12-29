@@ -2,7 +2,7 @@ import { StockSummary } from "./StockSummary";
 import type { StockRow } from "./stock-report";
 import { invalidateCatalog } from "../api/catalog-events";
 import { Insights } from "./Insights";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { AdminRequest } from "../../packages/admin/src/workflows";
 import { destinations } from "../../packages/catalog/src/destinations";
 import "../components/commerce.css";
@@ -18,6 +18,7 @@ type OperationsData = {
   stock: StockRow[];
   includedTax: number;
   defaultFee: number;
+  apiMonitoringConfigured?: boolean;
   reviews: { id: string; name: string; stars: number; body: string }[];
   returns: {
     id: string;
@@ -30,6 +31,7 @@ type OperationsData = {
   rates: { country: string; amount: string; min: number; max: number }[];
 };
 export function Operations({ request, onChange }: { request: AdminRequest; onChange: () => void }) {
+  const deliveryRates = useRef<HTMLDetailsElement>(null);
   const [product, choose] = useState("");
   const [mode, setMode] = useState("shared");
   const [data, set] = useState<OperationsData>();
@@ -52,6 +54,7 @@ export function Operations({ request, onChange }: { request: AdminRequest; onCha
     }
   }
   const item = data?.stock.find((s) => s.id === product);
+  const missingRates = destinations.filter((d) => !data?.rates.some((r) => r.country === d.code));
   return (
     <>
       <Insights request={request} />
@@ -68,6 +71,32 @@ export function Operations({ request, onChange }: { request: AdminRequest; onCha
             <p>
               {data.reviews.length} reviews to moderate · {data.returns.length} active returns
             </p>
+            <p>
+              Sentry settings · Storefront {import.meta.env.VITE_SENTRY_DSN ? "configured" : "missing"}
+              {" · "}API {data.apiMonitoringConfigured === undefined ? "unknown" :
+                data.apiMonitoringConfigured ? "configured" : "missing"}
+            </p>
+            {!!missingRates.length && (
+              <p>
+                {missingRates.map(d => d.name).join(", ")}{" "}
+                {missingRates.length === 1 ? "uses" : "use"} the €{Number(data.defaultFee).toFixed(2)} default
+                without a delivery estimate.{" "}
+                <button
+                  type="button"
+                  aria-controls="delivery-rates"
+                  onClick={() => {
+                    const details = deliveryRates.current;
+                    if (!details) return;
+                    details.open = true;
+                    const fee = details.querySelector<HTMLInputElement>('[data-missing-rate] input[name="amount"]');
+                    fee?.focus({ preventScroll: true });
+                    fee?.scrollIntoView({ block: "center" });
+                  }}
+                >
+                  Review delivery rates
+                </button>
+              </p>
+            )}
             <section className="launch-report" aria-label="Launch waitlist">
               <h3>Launch waitlist</h3>
               <div className="waitlist-counts">
@@ -290,13 +319,11 @@ export function Operations({ request, onChange }: { request: AdminRequest; onCha
                 ))}
               </article>
             ))}
-            <details>
-              <summary>Delivery by country</summary>
+            <details id="delivery-rates" ref={deliveryRates}>
+              <summary>Delivery by country · {destinations.length - missingRates.length} of {destinations.length} set</summary>
               <p>
                 Enter the base fee in EUR and estimated business days. Unset destinations use the store
-                default of €{Number(data.defaultFee).toFixed(2)}.{" "}
-                {destinations.filter((d) => !data.rates.some((r) => r.country === d.code)).length}{" "}
-                destinations have no delivery estimate.
+                default of €{Number(data.defaultFee).toFixed(2)}. For free delivery, enter 0 and both estimates.
               </p>
               {destinations.map((d) => {
                 const rate = data.rates.find((r) => r.country === d.code);
@@ -304,11 +331,19 @@ export function Operations({ request, onChange }: { request: AdminRequest; onCha
                   <form
                     className="commerce-form"
                     key={d.code + JSON.stringify(rate)}
+                    aria-label={d.name + " delivery"}
+                    data-missing-rate={rate ? undefined : true}
+                    onInput={e => {
+                      const maximum = e.currentTarget.querySelector<HTMLInputElement>('input[name="max"]');
+                      maximum?.setCustomValidity("");
+                    }}
                     onSubmit={(e) => {
                       e.preventDefault();
                       const f = new FormData(e.currentTarget);
                       if (Number(f.get("min")) > Number(f.get("max"))) {
-                        say(d.name + " minimum days must be no greater than maximum days.");
+                        const maximum = e.currentTarget.querySelector<HTMLInputElement>('input[name="max"]');
+                        maximum?.setCustomValidity("Maximum days must be at least the minimum.");
+                        maximum?.reportValidity();
                         return;
                       }
                       void update({
@@ -322,7 +357,7 @@ export function Operations({ request, onChange }: { request: AdminRequest; onCha
                   >
                     <strong>
                       {d.name}
-                      {!rate && <small> · Default</small>}
+                      <small> · {rate ? (Number(rate.amount) === 0 ? "Free delivery" : "Rate saved") : "Using default"}</small>
                     </strong>
                     <label>
                       Fee (€)
@@ -331,17 +366,19 @@ export function Operations({ request, onChange }: { request: AdminRequest; onCha
                         type="number"
                         step=".01"
                         min="0"
+                        max="100000"
                         name="amount"
+                        aria-label={"Fee (€) for " + d.name}
                         defaultValue={rate ? Number(rate.amount) : ""}
                       />
                     </label>
                     <label>
                       Minimum days
-                      <input required type="number" min="1" max="365" name="min" defaultValue={rate?.min} />
+                      <input required type="number" min="1" max="365" name="min" aria-label={"Minimum days for " + d.name} defaultValue={rate?.min} />
                     </label>
                     <label>
                       Maximum days
-                      <input required type="number" min="1" max="365" name="max" defaultValue={rate?.max} />
+                      <input required type="number" min="1" max="365" name="max" aria-label={"Maximum days for " + d.name} defaultValue={rate?.max} />
                     </label>
                     <button disabled={busy}>Save {d.code}</button>
                   </form>

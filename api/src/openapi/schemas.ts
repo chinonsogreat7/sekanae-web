@@ -489,6 +489,17 @@ export const openApiSchemas = {
       ...orderSchema, properties: { ...orderSchema.properties,
         carrier:{type:"string"},tracking:{type:"string"},notes: { type: "string" }, revision: { type: "integer" }, adminNotes: { type: "string" },
         refunded: { type: "number" }, refundState: { type: "string" }, stripeIntent: { type: "string" },
+        evidence: { type: "object", properties: {
+          webhooks: { type: "array", items: { type: "object", properties: {
+            id: { type: "string" }, at: { type: "string", format: "date-time" },
+            type: { type: "string", enum: ["checkout.session.completed", "checkout.session.async_payment_succeeded"] },
+          } } },
+          browserReturn: { type: "boolean" },
+          confirmations: { type: "array", items: { type: "object", properties: {
+            status: { type: "string", enum: ["sent", "failed", "skipped"] }, at: { type: "string", format: "date-time" },
+            providerIdPresent: { type: "boolean" },
+          } } },
+        } },
       },
     } },
   },

@@ -13,17 +13,21 @@ jobs:
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16
+        image: postgres:18
         env:
           POSTGRES_PASSWORD: disposable
-        ports:
-          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: bash scripts/restore-drill.sh
+      - name: Rehearse restore with the service's PostgreSQL 18 tools
+        run: bash scripts/restore-drill.sh
         env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          REQUIRE_REMOTE_TLS: "true"
           DATABASE_URL: ${{ secrets.BACKUP_READONLY_URL }}
           BACKUP_BUCKET: ${{ vars.BACKUP_BUCKET }}
           BACKUP_KMS_KEY: ${{ vars.BACKUP_KMS_KEY }}

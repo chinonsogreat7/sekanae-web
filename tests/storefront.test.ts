@@ -20,6 +20,32 @@ import { CustomSelect } from "../src/components/CustomSelect";
 import { ProductImage } from "../src/components/ProductImage";
 import { TrustBrowserField } from "../src/admin/SecurityPanel";
 import { RecoveryCodesDialog } from "../src/admin/RecoveryCodesDialog";
+import { CheckoutEvidencePanel } from "../src/admin/CheckoutEvidencePanel";
+
+test("Studio keeps browser returns, Stripe events and email acceptance distinct", () => {
+  const at = "2026-01-10T12:00:00Z";
+  const missing = renderToStaticMarkup(createElement(CheckoutEvidencePanel, {
+    browserReturn: true, webhooks: [], confirmations: [],
+  }));
+  assert.match(missing, /Browser return · Recorded/);
+  assert.match(missing, /No matching webhook recorded/);
+  assert.match(missing, /No matching confirmation email recorded/);
+  const html = renderToStaticMarkup(createElement(CheckoutEvidencePanel, {
+    browserReturn: false, webhooks: [{ id: "evt_123", type: "checkout.session.async_payment_succeeded", at }],
+    confirmations: [
+      { status: "sent", at, providerIdPresent: true },
+      { status: "sent", at, providerIdPresent: false },
+      { status: "skipped", at, providerIdPresent: false },
+      { status: "failed", at, providerIdPresent: false },
+    ],
+  }));
+  assert.match(html, /checkout\.session\.async_payment_succeeded · evt_123/);
+  assert.equal(html.match(/Accepted by Resend/g)?.length, 1);
+  assert.match(html, /Sent status without a provider ID/);
+  assert.match(html, /Skipped/);
+  assert.match(html, /Failed/);
+  assert.doesNotMatch(html, /delivered/i);
+});
 
 test("Studio browser trust is an explicit choice and recovery codes have a labelled save dialog", () => {
   const trust = renderToStaticMarkup(createElement(TrustBrowserField, { checked: false, onChange() {} }));

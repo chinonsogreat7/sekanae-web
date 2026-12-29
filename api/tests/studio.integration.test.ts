@@ -207,6 +207,12 @@ test("Studio operations", { skip: !database }, async (t) => {
       assert.equal((await request("security/devices/" + staffDevice.id, admin, "DELETE")).statusCode, 404);
       assert.equal((await login(staff, temporary)).statusCode, 401);
       const support = cookieOf(activation);
+      const detail = "orders/" + ids[1];
+      assert.deepEqual((await request(detail, admin)).json().data.evidence,
+        { webhooks: [], browserReturn: false, confirmations: [] });
+      const supportDetail = await request(detail, support);
+      assert.equal(supportDetail.statusCode, 200);
+      assert.equal(supportDetail.json().data.evidence, undefined);
       assert.equal((await request("session", support)).json().data.role, "support");
       for (const route of ["team", "products", "settings", "dashboard", "audit"])
         assert.equal((await request(route, support)).statusCode, 403, route);
