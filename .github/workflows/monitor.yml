@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   deployment_status:
   schedule:
-    - cron: '17,47 * * * *'
+    - cron: '7,27,47 * * * *'
 permissions:
   contents: read
 jobs:
@@ -21,7 +21,12 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - run: node scripts/check-shop.mjs
+      - name: Verify the live build, catalog and browser access
+        run: |
+          # A delayed scheduled run may have been queued against an older commit.
+          if [ "$GITHUB_EVENT_NAME" != deployment_status ]; then
+            export DEPLOYED_SHA="$(git rev-parse HEAD)"
+          fi
+          node scripts/check-shop.mjs
         env:
           API_PUBLIC_URL: ${{ vars.API_PUBLIC_URL }}
-          DEPLOYED_SHA: ${{ github.event_name == 'schedule' && github.sha || '' }}

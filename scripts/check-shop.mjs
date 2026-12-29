@@ -1,5 +1,6 @@
 import { performance } from "node:perf_hooks";
 import { readFileSync } from "node:fs";
+import { checkBrowserAccess } from "./activate-api.mjs";
 const policy = readFileSync(new URL("../render.yaml", import.meta.url), "utf8")
   .match(/name: Content-Security-Policy\s+value: "([^"]+)"/)?.[1];
 if (!policy) throw Error("Missing storefront security policy in render.yaml");
@@ -13,8 +14,10 @@ if (process.env.DEPLOYED_SHA) {
     const releases = await Promise.all(
       [api + "/ready", web + "/release.json"].map(async (url) => {
         try {
-          return (await (await fetch(url, { signal: AbortSignal.timeout(15000), cache: "no-cache" })).json())
-            .revision;
+          const response = await fetch(url, {
+            signal: AbortSignal.timeout(15000), cache: "no-cache", redirect: "error",
+          });
+          if (response.ok) return (await response.json()).revision;
         } catch {
           return undefined;
         }
@@ -26,6 +29,14 @@ if (process.env.DEPLOYED_SHA) {
     await new Promise((done) => setTimeout(done, 20000));
   }
 }
+// A healthy API alone cannot detect a stale Vite build pointing at a different host.
+const entries = new Set();
+function pageIsValid(html) {
+  const entry = html.match(/<script\b[^>]*\bsrc="(\/assets\/index-[\w-]+\.js)"/)?.[1];
+  if (!entry || !html.includes('id="root"')) return false;
+  entries.add(entry);
+  return true;
+}
 for (const [url, valid] of [
   [api + "/ready", (r) => r.status === "ready"],
   [
@@ -35,12 +46,12 @@ for (const [url, valid] of [
       Number.isInteger(r.meta.total) &&
       (r.meta.total > 0 || r.meta.planned === true),
   ],
-  [web + "/shop", (html) => html.includes('id="root"')],
-  [web + "/sekanae-studio", (html) => html.includes('id="root"')],
+  [web + "/shop", pageIsValid],
+  [web + "/sekanae-studio", pageIsValid],
 ]) {
   const start = performance.now();
   try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(40000), redirect: "error" });
+    const response = await fetch(url, { signal: AbortSignal.timeout(15000), redirect: "error" });
     const body = response.headers.get("content-type")?.includes("application/json")
       ? await response.json()
       : await response.text();
@@ -56,4 +67,16 @@ for (const [url, valid] of [
     failed = true;
   }
 }
+for (const entry of entries) {
+  const response = await fetch(web + entry, { signal: AbortSignal.timeout(15000), redirect: "error" });
+  const js = await response.text();
+  if (!response.ok || !response.headers.get("content-type")?.includes("javascript") ||
+      !['"', "'", "`"].some(quote => js.includes(quote + api + quote)) ||
+      (api === "https://api.sekanae.co" && js.includes("https://sekanae-api.onrender.com")))
+    throw Error("Unexpected storefront API in deployed JavaScript");
+  console.log(entry, "uses", api);
+}
+const origins = web === "https://sekanae.co" ? [web, "https://www.sekanae.co"] : [web];
+await Promise.all(origins.map(origin => checkBrowserAccess(api, origin)));
+console.log("Customer and Studio CORS and anonymous sessions passed for", origins.join(", "));
 if (failed) throw Error("Check service readiness, latency and Studio publication status");
