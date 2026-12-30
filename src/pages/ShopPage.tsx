@@ -11,6 +11,7 @@ import {useCollections} from "../hooks/useCollections";
 import { useCatalog } from "../context/CatalogContext";
 import { useStore } from "../context/store-context";
 import { formatMoney } from "../utils/money";
+import { collectionProducts, isGift } from "../utils/storefront-collections";
 
 type SortOption = "new" | "featured" | "price-asc" | "price-desc" | "name";
 
@@ -83,11 +84,14 @@ export function ShopPage() {
     maxPrice < highestPrice ? { label: `Up to ${formatMoney(maxPrice, currency, exchangeRates)}`, clear: () => setMaxPrice(highestPrice) } : null,
   ].filter((filter): filter is { label: string; clear: () => void } => Boolean(filter));
 
+  const selectedCollection = useMemo(
+    () => collectionProducts(products, collection, sort === "new"),
+    [products, collection, sort],
+  );
   const filteredProducts = useMemo(() => {
     const search = query.trim().toLowerCase();
-    const results = products.filter((product) => {
-      if (collection && (collection === "New Arrivals" ? !product.isNew : product.collection !== collection)) return false;
-      if (gifts && product.category !== "Gift Shop" && !product.occasion.includes("Gift") && !product.tags?.includes("Gift")) return false;
+    const results = selectedCollection.filter((product) => {
+      if (gifts && !isGift(product)) return false;
       const categoryMatch = category === "All" || product.category === category;
       const colorMatch = color === "All" || product.colors.includes(color);
       const materialMatch = material === "All" || product.material === material;
@@ -106,14 +110,13 @@ export function ShopPage() {
       return categoryMatch && colorMatch && materialMatch && occasionMatch && searchMatch && product.price <= maxPrice;
     });
 
-    return [...results].sort((left, right) => {
+    return results.sort((left, right) => {
       if (sort === "price-asc") return left.price - right.price || left.name.localeCompare(right.name);
       if (sort === "price-desc") return right.price - left.price || left.name.localeCompare(right.name);
       if (sort === "name") return left.name.localeCompare(right.name);
-      if (sort === "new") return Number(Boolean(right.isNew)) - Number(Boolean(left.isNew)) || left.name.localeCompare(right.name);
       return 0;
     });
-  }, [category, collection, gifts, color, material, occasion, maxPrice, products, query, sort]);
+  }, [category, gifts, color, material, occasion, maxPrice, selectedCollection, query, sort]);
 
   function clearFilters() {
     setParams({});
@@ -197,7 +200,9 @@ export function ShopPage() {
             <p role="status" aria-live="polite">{filteredProducts.length} {filteredProducts.length === 1 ? "piece" : "pieces"}</p>
           </div>}
           <CatalogFeedback loading={loading} error={error} total={products.length} matches={filteredProducts.length} retry={retry} clearFilters={clearFilters} />
-          {!error&&!loading&&collection&&collections.some(c=>c.title===collection)&&!products.some(p=>collection==="New Arrivals"?p.isNew:p.collection===collection)&&<NotifyForm key={collection} collection={collection}/>}
+          {!error && !loading && collection && !selectedCollection.length && collections.some(c => c.title === collection) && (
+            <NotifyForm key={collection} collection={collection} />
+          )}
           {filteredProducts.length > 0 && (
             <div className="product-grid">
               {filteredProducts.map((product) => (

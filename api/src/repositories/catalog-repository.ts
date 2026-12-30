@@ -161,7 +161,7 @@ function sortSql(sort: ProductSort | undefined) {
       return "p.name asc";
     case "featured":
     default:
-      return "p.created_at asc";
+      return "p.created_at asc, p.id asc";
   }
 }
 
