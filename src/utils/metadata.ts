@@ -1,3 +1,4 @@
+import { productPath } from "../../packages/catalog/src/product-search";
 import type { Product } from "../data/catalog";
 
 export const siteUrl = "https://sekanae.co";
@@ -86,7 +87,7 @@ export function metadata(path: string, title?: string, description?: string, ima
 export function productMetadata(product: Product) {
   const cover = product.images[0];
   const meta = metadata(
-    "/product/" + product.slug,
+    productPath(product.slug),
     product.name,
     product.metaDescription?.trim() || product.description,
     cover,
@@ -112,7 +113,7 @@ export function productSchema(product: Product) {
     brand: { "@type": "Brand", name: "SEKANAE" },
     offers: {
       "@type": "Offer",
-      url: siteUrl + "/product/" + product.slug,
+      url: siteUrl + productPath(product.slug),
       priceCurrency: "EUR",
       price: product.price,
       availability: "https://schema.org/" + (product.stock > 0 ? "InStock" : "OutOfStock"),

@@ -25,7 +25,9 @@ test("launch, stock, fulfilment and reporting", { skip: !database }, async (t) =
   const { issueAdminSession } = await import("../src/auth/admin.js");
   const { studioTransaction } = await import("../src/auth/studio-login.js");
   const db = getPool(),
-    app = await buildServer();
+    app = await buildServer(() => ({
+      status: "failed", consecutiveFailures: 2, checkedAt: new Date().toISOString(),
+    }));
   const headers = { authorization: "Bearer " + process.env.ADMIN_API_KEY };
   const browser = { "x-sekanae-client": "storefront", origin: "http://localhost:5173" };
   const post = (url: string, payload: object, h: Record<string, string> = {}) =>
@@ -52,7 +54,10 @@ test("launch, stock, fulfilment and reporting", { skip: !database }, async (t) =
     await t.test(
       "intentional launch clears on publish, notifications are separate, conditional reads work",
       async () => {
-        assert.equal((await app.inject({ url: "/ready" })).statusCode, 200);
+        const readiness = await app.inject({ url: "/ready" });
+        assert.equal(readiness.statusCode, 200);
+        assert.equal(readiness.json().storefront.status, "failed");
+        assert.equal(readiness.json().status, "ready");
         await db.query("update products set active=false");
         await checkShop();
         await checkShop();

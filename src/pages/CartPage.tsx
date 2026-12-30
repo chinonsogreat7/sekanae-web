@@ -1,3 +1,4 @@
+import { productPath } from "../../packages/catalog/src/product-search";
 import {ResumeCheckout} from "../components/ResumeCheckout";
 import { ProductImage } from "../components/ProductImage";
 import { PromoCodeField } from "../components/PromoCodeField";
@@ -36,7 +37,7 @@ export function CartPage() {
                 <article className="cart-item" key={`${item.productId}:${item.color}`}>
                   <ProductImage images={item.product.images} alt="" sizes="110px" />
                   <div>
-                    <h2><Link to={`/product/${item.product.slug}?color=${encodeURIComponent(item.color)}`}>{item.product.name}</Link></h2>
+                    <h2><Link to={productPath(item.product.slug) + "?color=" + encodeURIComponent(item.color)}>{item.product.name}</Link></h2>
                     <p>{item.product.category} / {item.color}</p>
                     <label className="checkbox-row">
                       <input

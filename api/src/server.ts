@@ -1,4 +1,5 @@
 import { reportFailure } from "./monitor.js";
+import type { StorefrontResult } from "./storefront-monitor.js";
 import { getPool } from "./db/pool.js";
 import { registerAdminWorkflowRoutes } from "./routes/admin-workflows.js";
 import { registerAdminPromoRoutes } from "./routes/admin-promos.js";
@@ -39,7 +40,7 @@ import { registerEmailDelivery } from "./routes/admin-email-delivery.js";
 
 import { browserPolicy, webOrigins } from "./auth/browser.js";
 
-export async function buildServer() {
+export async function buildServer(latestStorefront?: () => StorefrontResult | undefined) {
   const app = Fastify({
     // Studio also generates IDs with a "p-" prefix from the same slug.
     routerOptions: { maxParamLength: searchLimits.slug + 2 },
@@ -121,7 +122,8 @@ export async function buildServer() {
         query_timeout: 3000,
       };
       await getPool().query(probe);
-      return {status:"ready",revision:process.env.RENDER_GIT_COMMIT};
+      // A storefront incident must never make Render restart a healthy API.
+      return { status: "ready", revision: process.env.RENDER_GIT_COMMIT, storefront: latestStorefront?.() };
     } catch {return reply.code(503).send({status:"unavailable"});}
   });
 

@@ -1,3 +1,4 @@
+import { productPath } from "../../packages/catalog/src/product-search";
 import { ShareWishlist } from "../components/SharedWishlist";
 import {commerce} from "../api/commerce";
 import { listenForSignOut, notifySignOut } from "../api/session";
@@ -801,7 +802,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 <ShareWishlist key={JSON.stringify(wishlist)} products={wishlistProducts}/>
                 {wishlistProducts.map((product) => (
                   <div key={product.id}>
-                    <a href={`/product/${product.slug}`} onClick={() => setIsProfileOpen(false)}>
+                    <a href={productPath(product.slug)} onClick={() => setIsProfileOpen(false)}>
                       <img src={product.images[0]} alt="" />
                       <span>{product.name}</span>
                     </a>

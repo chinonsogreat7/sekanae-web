@@ -1,5 +1,6 @@
 import {catalogSignature} from "./catalog-signature.mjs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { legacyProductPaths } from "./product-routes.mjs";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import "tsx/esm";
@@ -86,6 +87,14 @@ if (api) {
     }
     if (data.length < 100 || offset + data.length >= meta?.total) break;
   }
+}
+// An archived or renamed legacy product must still load the noindex SPA shell.
+// Without a destination Render returns an empty 200 response for that rewrite.
+for (const path of legacyProductPaths) {
+  if (published.some(product => path === "/product/" + product.slug)) continue;
+  const directory = join(dist, path.slice(1));
+  await mkdir(directory, { recursive: true });
+  await copyFile(join(dist, "404.html"), join(directory, "index.html"));
 }
 await writeFile(join(dist,"release.json"),JSON.stringify({revision:process.env.RENDER_GIT_COMMIT??"local",catalog:api?catalogSignature(published):undefined}));
 const entries = [...sitemap].sort().map(url => `  <url><loc>${escape(url)}</loc></url>`);

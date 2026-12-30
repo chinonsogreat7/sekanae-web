@@ -52,7 +52,10 @@ jobs:
           echo "probe=$probe" >> "$GITHUB_OUTPUT"
   verify:
     needs: coverage
-    if: needs.coverage.outputs.probe == 'true'
+    # A history job failure must not suppress the probe. Keep intentional skips and cancellations.
+    if: >-
+      !cancelled() && needs.coverage.result != 'skipped' &&
+      (needs.coverage.result == 'failure' || needs.coverage.outputs.probe != 'false')
     permissions:
       contents: read
     uses: ./.github/workflows/monitor.yml

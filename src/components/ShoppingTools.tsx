@@ -1,3 +1,4 @@
+import { productPath } from "../../packages/catalog/src/product-search";
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useStore } from "../context/store-context";
@@ -50,7 +51,7 @@ export function ShoppingTools({
     };
   }, [product.id]);
   async function shareProduct() {
-    const url = new URL("/product/" + encodeURIComponent(product.slug), window.location.origin);
+    const url = new URL(productPath(product.slug), window.location.origin);
     if (product.colors.includes(color)) url.searchParams.set("color", color);
     try {
       if (navigator.share) await navigator.share({ title: product.name, url: url.href });
@@ -106,7 +107,7 @@ export function ShoppingTools({
               {[product, selected].map((p) => (
                 <article key={p.id}>
                   <h3>
-                    <Link to={"/product/" + p.slug}>{p.name}</Link>
+                    <Link to={productPath(p.slug)}>{p.name}</Link>
                   </h3>
                   <p>{formatMoney(p.price, currency, exchangeRates)}</p>
                   <p>{p.material}</p>

@@ -48,6 +48,8 @@ test("SEO overrides and photo descriptions follow the cover without changing the
   const product = draftToProduct(draft);
   assert.deepEqual(product.imageAlt, { [cover]: "Clasp in detail" });
   const preview = productMetadata(product);
+  assert.equal(preview.url, "https://sekanae.co/product/eclat/");
+  assert.equal(JSON.parse(productSchema(product)).offers.url, preview.url);
   assert.equal(preview.title, "Chain & clasp");
   assert.equal(preview.description, "View the clasp.");
   assert.equal(preview.imageAlt, "Clasp in detail");
