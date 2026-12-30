@@ -1,0 +1,58 @@
+name: Storefront coverage
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '57 * * * *'
+  # Use activity from other timers even when those jobs are disabled or fail.
+  workflow_run:
+    workflows:
+      - Refresh product previews
+      - Render database exports
+      - Database backup and restore drill
+      - Dependency review
+    branches: [main]
+    types: [requested]
+permissions: {}
+jobs:
+  coverage:
+    if: |
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.event == 'schedule' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      actions: read
+    outputs:
+      probe: ${{ steps.history.outputs.probe }}
+    steps:
+      # Never check out the triggering workflow's code or consume its artifacts.
+      - name: Check the most recent completed main probe
+        id: history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          probe=true
+          message="No recent result available. Running the public checks."
+          # A recent pass from the previous release cannot vouch for the current one.
+          if last=$(timeout 20s gh api "repos/$GITHUB_REPOSITORY/actions/workflows/monitor.yml/runs?branch=main&head_sha=$GITHUB_SHA&status=completed&per_page=30" \
+            --jq '[.workflow_runs[] | select(.conclusion != "skipped")][0] | select(.conclusion == "success") | .updated_at | fromdateiso8601') &&
+            [[ "$last" =~ ^[1-9][0-9]{9}$ ]]; then
+            age=$(( $(date -u +%s) - last ))
+            if (( age >= 0 && age < 1200 )); then
+              probe=false
+              message="Primary check passed ${age}s ago. No extra traffic needed."
+            elif (( age >= 1200 )); then
+              message="Last primary success was $((age / 60)) minutes ago. Running the public checks."
+              echo "::warning::$message"
+            fi
+          fi
+          echo "$message" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "probe=$probe" >> "$GITHUB_OUTPUT"
+  verify:
+    needs: coverage
+    if: needs.coverage.outputs.probe == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/monitor.yml

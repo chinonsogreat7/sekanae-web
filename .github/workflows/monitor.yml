@@ -1,21 +1,25 @@
 name: Storefront availability
 on:
+  workflow_call:
   workflow_dispatch:
   deployment_status:
   schedule:
-    - cron: '7,27,47 * * * *'
+    - cron: '7 * * * *'
+    - cron: '27 * * * *'
+    - cron: '47 * * * *'
 permissions:
   contents: read
 jobs:
   check:
     if: |
-      (github.event_name == 'deployment_status' && github.event.deployment_status.state == 'success') ||
-      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+      github.event_name != 'deployment_status' ||
+      (github.event.deployment.environment == 'Production' &&
+       github.event.deployment_status.state == 'success')
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 18
     concurrency:
-      group: shop-monitor-${{ github.event_name }}
-      cancel-in-progress: true
+      group: shop-monitor-production
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -23,10 +27,8 @@ jobs:
           persist-credentials: false
       - name: Verify the live build, catalog and browser access
         run: |
-          # A delayed scheduled run may have been queued against an older commit.
-          if [ "$GITHUB_EVENT_NAME" != deployment_status ]; then
-            export DEPLOYED_SHA="$(git rev-parse HEAD)"
-          fi
+          # Use the commit actually checked out, even for delayed events.
+          export DEPLOYED_SHA="$(git rev-parse HEAD)"
           node scripts/check-shop.mjs
         env:
           API_PUBLIC_URL: ${{ vars.API_PUBLIC_URL }}
