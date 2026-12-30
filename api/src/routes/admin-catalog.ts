@@ -95,7 +95,7 @@ export async function registerAdminCatalogRoutes(app: FastifyInstance) {
     schema: {
       tags: ["Admin"],
       summary: "Create or update product",
-      description: "Creates or updates a product, including images, colors, occasions, and inventory.",
+      description: "Saves a product and its search and sharing settings. A changed public URL stays reserved for this product. Omit SEO fields to preserve overrides or send empty values to restore defaults.",
       security: [{ bearerAuth: [] }],
       body: openApiSchemas.adminProductBody,
       response: {
@@ -130,7 +130,7 @@ export async function registerAdminCatalogRoutes(app: FastifyInstance) {
       security: [{ bearerAuth: [] }],
       body: {
         ...openApiSchemas.adminProductBody,
-        required: [...openApiSchemas.adminProductBody.required, "stock", "status"],
+        required: [...openApiSchemas.adminProductBody.required, "stock"],
       },
       response: {
         200: openApiSchemas.adminProductResponse,
@@ -171,22 +171,27 @@ export async function registerAdminCatalogRoutes(app: FastifyInstance) {
     const {id} = idParamSchema.parse(request.params);
     const {sku, version, images} = z.object({
       sku: z.string().min(1), version: z.string().min(1),
-      images: z.array(z.url({protocol:/^https$/})).min(1).max(50),
+      images: z.array(z.url({protocol:/^https$/})).min(1).max(50)
+        .refine(urls => new Set(urls).size === urls.length, "Each photo can only appear once."),
     }).parse(request.body);
     const saved = await studioTransaction(async client => {
       // Same locking order as an editor save. Do not replace a full product for a photo change.
       const draft = await client.query(
-        "select name from products where id=$1 and sku=$2 and active and status='draft' for update", [id,sku],
+        "select id from products where id=$1 and sku=$2 and active and status='draft' for update", [id,sku],
       );
       if (!draft.rowCount) return false;
+      const existing = await client.query(
+        "select 1 from product_images where product_id=$1 and url=any($2::text[]) limit 1", [id, images],
+      );
+      if (existing.rowCount) return false;
       const changed = await client.query(
         "update inventory set updated_at=clock_timestamp() where product_id=$1 and updated_at::text=$2", [id,version],
       );
       if (!changed.rowCount) return false;
       await client.query(`
         insert into product_images(product_id,url,alt,sort_order)
-        select $1,u.url,$2,coalesce((select max(sort_order) from product_images where product_id=$1),-1)+u.position
-        from unnest($3::text[]) with ordinality u(url,position)`, [id,draft.rows[0].name,images]);
+        select $1,u.url,'',coalesce((select max(sort_order) from product_images where product_id=$1),-1)+u.position
+        from unnest($2::text[]) with ordinality u(url,position)`, [id,images]);
       await client.query("update products set updated_at=now() where id=$1",[id]);
       await recordAuditLog({
         actorEmail:getAdminActorEmail(request),action:"update",entityType:"product",entityId:id,

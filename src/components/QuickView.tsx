@@ -28,7 +28,7 @@ export function QuickView({ product, color, onClose }: QuickViewProps) {
           <X size={20} />
         </button>
         <div className="quick-view">
-          <ProductImage images={product.images} alt={product.name} sizes="(max-width: 820px) 90vw, 460px" />
+          <ProductImage images={product.images} imageAlt={product.imageAlt} alt={product.name} sizes="(max-width: 820px) 90vw, 460px" />
           <div>
             <p className="microcopy">{product.collection}</p>
             <h2>{product.name}</h2>

@@ -6,6 +6,7 @@ import cors from "@fastify/cors";
 import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
 import Fastify from "fastify";
+import { searchLimits } from "../../packages/catalog/src/product-search.js";
 import { config } from "./config.js";
 import { registerErrorHandler } from "./http.js";
 import {registerPasskeys} from "./routes/passkeys.js";
@@ -40,6 +41,8 @@ import { browserPolicy, webOrigins } from "./auth/browser.js";
 
 export async function buildServer() {
   const app = Fastify({
+    // Studio also generates IDs with a "p-" prefix from the same slug.
+    routerOptions: { maxParamLength: searchLimits.slug + 2 },
     logger: {
       level: config.NODE_ENV === "production" ? "info" : "debug",
       serializers: {

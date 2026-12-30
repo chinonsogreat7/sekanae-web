@@ -6,6 +6,12 @@ export type Product = {
   id: string;
   sku?: string;
   slug: string;
+  seoTitle?: string;
+  metaDescription?: string;
+  /** Keyed by the original URL so descriptions follow reordered photos. */
+  imageAlt?: Record<string, string>;
+  /** Previously published URLs, visible in Studio only. */
+  previousSlugs?: string[];
   name: string;
   category: ProductCategory;
   collection: string;

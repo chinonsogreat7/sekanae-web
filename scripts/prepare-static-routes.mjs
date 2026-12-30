@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import "tsx/esm";
-const { pages, siteUrl, metadata, productSchema } = await import("../src/utils/metadata.ts");
+const { pages, siteUrl, metadata, productMetadata, productSchema } = await import("../src/utils/metadata.ts");
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const published=[];
@@ -40,7 +40,7 @@ const sitemap = new Set();
 const escape = text => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
 async function publish(path, product) {
-  const meta = metadata(path, product?.name, product?.description, product?.images[0]);
+  const meta = product ? productMetadata(product) : metadata(path);
   let html = template.replace(/<title>.*?<\/title>/, () => "<title>" + escape(meta.title) + "</title>")
     .replace(/<link rel="canonical"[^>]*>/, () => `<link rel="canonical" href="${escape(meta.url)}" />`);
   const fields = {
@@ -51,7 +51,8 @@ async function publish(path, product) {
     "og:description": meta.description,
     "og:url": meta.url,
     "og:image": meta.image,
-    "og:image:alt": product?.name ?? "SEKANAE luxury accessories maison",
+    "og:image:alt": meta.imageAlt ?? "SEKANAE luxury accessories maison",
+    "twitter:image:alt": meta.imageAlt ?? "SEKANAE luxury accessories maison",
     "twitter:title": meta.title,
     "twitter:description": meta.description,
     "twitter:image": meta.image,

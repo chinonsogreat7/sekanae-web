@@ -821,3 +821,56 @@
 .stock-report th, .stock-report td { text-align: right; padding: .75rem; border-bottom: 1px solid #dfd6ca; white-space: nowrap; }
 .stock-report th:first-child { text-align: left; white-space: normal; min-width: 12rem; }
 .stock-report thead th { position: sticky; top: 0; background: #f5f0e9; }
+
+.product-search-fields .admin-form-stack,
+.product-search-fields .admin-form-stack > *,
+.admin-product-media-grid figcaption,
+.admin-product-form .photo-alt-field,
+.admin-generated-summary > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.admin-product-form .photo-alt-field textarea {
+  min-height: 5.5rem;
+  width: 100%;
+  font-size: .9rem;
+  resize: vertical;
+}
+.admin-page .product-search-fields small,
+.admin-page #photo-alt-help {
+  font-size: .82rem;
+  line-height: 1.5;
+  color: var(--studio-muted);
+}
+.admin-page #photo-alt-help { margin-top: 10px; }
+.product-search-fields label + small { margin-top: -10px; }
+.admin-page .product-search-fields .admin-inline-error { color: #932915; }
+.search-preview {
+  border: 1px solid var(--studio-line);
+  border-radius: 8px;
+  padding: 18px;
+  background: #fff;
+}
+.search-preview strong {
+  display: block;
+  margin: 6px 0;
+  color: #23478a;
+  font-size: 1.2rem;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.product-url-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.product-url-field > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.product-url-field > div span { font-size: .9rem; }
+.product-url-field button { justify-self: start; }
+.product-url-field input { min-width: 0; }
+@media (max-width: 900px) {
+  .product-url-field > div { grid-template-columns: auto minmax(0, 1fr); }
+  .product-url-field > div button { grid-column: 1 / -1; }
+}

@@ -3,6 +3,7 @@ import { useState, type ImgHTMLAttributes } from "react";
 type ProductImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, "src" | "onError"> & {
   images: string[];
   alt: string;
+  imageAlt?: Record<string, string>;
 };
 
 function responsiveSources(source: string) {
@@ -18,7 +19,7 @@ function responsiveSources(source: string) {
     }).join(", ");
 }
 
-export function ProductImage({ images, alt, className, ...props }: ProductImageProps) {
+export function ProductImage({ images, alt, imageAlt, className, ...props }: ProductImageProps) {
   const [failed, setFailed] = useState<string[]>([]);
   const source = images.find((image) => image && !failed.includes(image));
   if (!source) {
@@ -27,5 +28,5 @@ export function ProductImage({ images, alt, className, ...props }: ProductImageP
       <span>Photograph unavailable</span>
     </div>;
   }
-  return <img srcSet={responsiveSources(source)} {...props} src={source} alt={alt} className={className} onError={() => setFailed((current) => [...current, source])} />;
+  return <img srcSet={responsiveSources(source)} {...props} src={source} alt={imageAlt?.[source]?.trim() || alt} className={className} onError={() => setFailed((current) => [...current, source])} />;
 }

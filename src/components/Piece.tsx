@@ -78,6 +78,7 @@ export function Piece({
   const [index, select] = useState(0);
   const selectedImageIndex = index < productImages.length ? index : 0;
   const selectedImage = productImages[selectedImageIndex];
+  const photoAlt = product.imageAlt?.[selectedImage]?.trim();
   const [zoom, setZoom] = useState(false);
   const lightbox = useRef<HTMLDialogElement>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
@@ -115,14 +116,14 @@ export function Piece({
           title="View larger"
           disabled={!productImages.length}
           onClick={() => lightbox.current?.showModal()}
-          aria-label={`Open ${product.name} image gallery`}
+          aria-label={`Open ${product.name} image gallery` + (photoAlt ? " — " + photoAlt : "")}
         >
           <ProductImage
             sizes="(max-width: 1180px) 92vw, 54vw"
             fetchPriority="high"
             className="main-product-image"
             images={selectedImage ? [selectedImage] : []}
-            alt={product.name}
+            alt={photoAlt || product.name}
           />
           <span className="gallery-zoom-icon" aria-hidden="true">
             <Maximize2 size={18} />
@@ -133,7 +134,7 @@ export function Piece({
             <button
               key={`${image}-${index}`}
               type="button"
-              aria-label={`Show ${product.name} image ${index + 1}`}
+              aria-label={`Show ${product.name} image ${index + 1}` + (product.imageAlt?.[image] ? " — " + product.imageAlt[image] : "")}
               aria-pressed={selectedImageIndex === index}
               onClick={() => setSelectedImageIndex(index)}
             >
@@ -191,13 +192,13 @@ export function Piece({
             <button
               className="zoom-surface"
               type="button"
-              aria-label={zoom ? "Zoom out" : "Zoom in"}
+              aria-label={(zoom ? "Zoom out" : "Zoom in") + (photoAlt ? " — " + photoAlt : "")}
               aria-pressed={zoom}
               onClick={() => setZoom(!zoom)}
             >
               <ProductImage
                 images={selectedImage ? [selectedImage] : []}
-                alt={product.name + " large view"}
+                alt={photoAlt || product.name + " large view"}
               />
             </button>
           </div>

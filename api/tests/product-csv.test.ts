@@ -5,6 +5,12 @@ import { productImportBodySchema } from "../src/routes/admin-catalog-schemas.js"
 import { csvReviewSchema } from "../../packages/admin/src/workflows.js";
 
 const minimalCsv = "name,category,price,stock,status\nTest bag,Handbags,12.50,3,draft";
+test("CSV review catches previous public URLs before uploading photos", () => {
+  const [row] = productImportRowsFromCsv(minimalCsv);
+  const existing = { ...productCsvRowToProduct(row), id: "another", slug: "renamed", previousSlugs: ["test-bag"] };
+  assert.match(productCsvRowErrors(row, [row], [existing], []).join(), /previous link/);
+});
+
 test("SKU is optional at column U, and earlier files and saved reviews remain usable", () => {
   assert.equal(productCsvTemplate().split("\n")[0].split(",")[20], "sku");
   for (const header of ["SKU", "sourceSKU", "sku"]) {

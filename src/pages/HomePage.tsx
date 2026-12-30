@@ -41,7 +41,7 @@ export function HomePage() {
         </div>
         {featuredProduct && <div className="hero-media" aria-label="SEKANAE luxury accessories editorial">
           <ProductImage
-            images={featuredProduct.images}
+            images={featuredProduct.images} imageAlt={featuredProduct.imageAlt}
             alt={featuredProduct.name}
             decoding="async"
             fetchPriority="high"

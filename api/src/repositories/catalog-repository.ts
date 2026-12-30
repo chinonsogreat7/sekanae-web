@@ -6,6 +6,10 @@ type ProductRow = {
   id: string;
   sku?: string | null;
   slug: string;
+  seo_title: string | null;
+  meta_description: string | null;
+  image_alt: Record<string, string> | null;
+  previous_slugs?: string[];
   name: string;
   category: Product["category"];
   collection: string;
@@ -39,13 +43,16 @@ type CollectionRow = {
 };
 
 function mapAdminProduct(row: ProductRow): Product {
-  return { ...mapProduct(row), sku: row.sku ?? undefined };
+  return { ...mapProduct(row), sku: row.sku ?? undefined, previousSlugs: row.previous_slugs };
 }
 
 function mapProduct(row: ProductRow): Product {
   return {
     id: row.id,
     slug: row.slug,
+    seoTitle: row.seo_title ?? undefined,
+    metaDescription: row.meta_description ?? undefined,
+    imageAlt: row.image_alt ?? undefined,
     name: row.name,
     category: row.category,
     collection: row.collection,
@@ -72,6 +79,14 @@ function mapProduct(row: ProductRow): Product {
     status: row.status,
   };
 }
+
+const imageFields = `coalesce((select array_agg(pi.url order by pi.sort_order, pi.url)
+  from product_images pi where pi.product_id = p.id), '{}'::text[]) as images,
+  (select jsonb_object_agg(pi.url, pi.alt) from product_images pi
+   where pi.product_id = p.id and pi.alt <> '') as image_alt`;
+
+const previousUrls = `array(select u.slug from product_urls u
+  where u.product_id = p.id and u.was_public and u.slug <> p.slug order by u.slug) as previous_slugs,`;
 
 async function listProductOptionValues() {
   const pool = getPool();
@@ -203,10 +218,7 @@ export async function listProductsFromDatabase(filters: ProductFilters): Promise
       select
         p.*,
         i.variants,coalesce(i.quantity, 0) as stock,
-        coalesce(
-          (select array_agg(pi.url order by pi.sort_order) from product_images pi where pi.product_id = p.id),
-          '{}'::text[]
-        ) as images,
+        ${imageFields},
         coalesce(
           (select array_agg(pc.color order by pc.sort_order) from product_colors pc where pc.product_id = p.id),
           '{}'::text[]
@@ -250,13 +262,15 @@ export async function getProductBySlugFromDatabase(slug: string): Promise<Produc
       select
         p.*,
         i.variants,coalesce(i.quantity, 0) as stock,
-        coalesce((select array_agg(pi.url order by pi.sort_order) from product_images pi where pi.product_id = p.id), '{}'::text[]) as images,
+        ${imageFields},
         coalesce((select array_agg(pc.color order by pc.sort_order) from product_colors pc where pc.product_id = p.id), '{}'::text[]) as product_colors,
         coalesce((select array_agg(po.occasion order by po.sort_order) from product_occasions po where po.product_id = p.id), '{}'::text[]) as product_occasions,
         coalesce((select array_agg(pt.tag order by pt.sort_order) from product_tags pt where pt.product_id = p.id), '{}'::text[]) as product_tags
       from products p
       left join available_inventory i on i.product_id = p.id
-      where p.active = true and p.status = 'published' and p.slug = $1
+      where p.active = true and p.status = 'published' and (p.slug = $1 or exists (
+        select 1 from product_urls u where u.slug = $1 and u.product_id = p.id and u.was_public
+      ))
       limit 1
     `,
     [slug],
@@ -272,9 +286,10 @@ export async function getProductByIdFromDatabase(id: string, options: { includeD
     `
       select
         p.*,
+        ${options.includeDrafts ? previousUrls : ""}
         ${options.includeDrafts ? "i.updated_at::text as stock_version," : ""}
         i.variants,coalesce(i.quantity, 0) as stock,
-        coalesce((select array_agg(pi.url order by pi.sort_order) from product_images pi where pi.product_id = p.id), '{}'::text[]) as images,
+        ${imageFields},
         coalesce((select array_agg(pc.color order by pc.sort_order) from product_colors pc where pc.product_id = p.id), '{}'::text[]) as product_colors,
         coalesce((select array_agg(po.occasion order by po.sort_order) from product_occasions po where po.product_id = p.id), '{}'::text[]) as product_occasions,
         coalesce((select array_agg(pt.tag order by pt.sort_order) from product_tags pt where pt.product_id = p.id), '{}'::text[]) as product_tags
@@ -296,9 +311,10 @@ export async function listAdminProductsFromDatabase(archived = false): Promise<P
     `
       select
         p.*,
+        ${previousUrls}
         i.updated_at::text as stock_version,
         i.variants,coalesce(i.quantity, 0) as stock,
-        coalesce((select array_agg(pi.url order by pi.sort_order) from product_images pi where pi.product_id = p.id), '{}'::text[]) as images,
+        ${imageFields},
         coalesce((select array_agg(pc.color order by pc.sort_order) from product_colors pc where pc.product_id = p.id), '{}'::text[]) as product_colors,
         coalesce((select array_agg(po.occasion order by po.sort_order) from product_occasions po where po.product_id = p.id), '{}'::text[]) as product_occasions,
         coalesce((select array_agg(pt.tag order by pt.sort_order) from product_tags pt where pt.product_id = p.id), '{}'::text[]) as product_tags
