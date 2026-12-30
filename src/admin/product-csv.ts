@@ -1,5 +1,8 @@
+import { slugify as productCsvSlug } from "../../packages/catalog/src/product-search.js";
 import { publicationGaps } from "../../packages/admin/src/readiness";
 import type { Product } from "../data/catalog";
+
+export { productCsvSlug };
 
 // Keep this order stable: spreadsheet columns A, B, D, N and T are required.
 export { productCsvColumns } from "../../packages/admin/src/workflows";
@@ -23,10 +26,6 @@ export const productCsvLabels: Record<ProductCsvColumn, string> = {
   isBridalPreview: "Bridal preview", status: "Status (T)",
 };
 
-export function productCsvSlug(name: string) {
-  return name.trim().toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-}
 export function splitImageFiles(value: string) {
   return value.split("|").map((part) => part.trim()).filter(Boolean);
 }
@@ -136,6 +135,7 @@ export function productCsvRowErrors(row: ProductCsvRow, rows: ProductCsvRow[], e
   if (values.name.trim() && !slug) errors.push("Name needs at least one letter A–Z or number to generate a product URL.");
   if (slug && rows.some((other) => other !== row && productCsvSlug(other.values.name) === slug)) errors.push("Another CSV row has the same product name or URL. Rename or remove the duplicate.");
   if (slug && existing.some((product) => product.slug === slug || product.id === `p-${slug}`)) errors.push("This product already exists. Edit it in Products, or use a different name for a new product.");
+  if (slug && existing.some(product => product.previousSlugs?.includes(slug))) errors.push("Another product has a previous link at this URL. Choose a different name.");
   for (const name of splitImageFiles(values.imageFiles)) {
     const matches = fileNames.filter((fileName) => fileName === name).length;
     if (!matches) errors.push(`Select the image file “${name}”, or remove its reference.`);

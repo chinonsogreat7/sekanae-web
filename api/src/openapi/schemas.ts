@@ -38,6 +38,9 @@ const productSchema = {
   properties: {
     id: { type: "string" },
     slug: { type: "string" },
+    seoTitle: { type: "string" },
+    metaDescription: { type: "string" },
+    imageAlt: { type: "object", additionalProperties: { type: "string" } },
     name: { type: "string" },
     category: { type: "string" },
     collection: { type: "string" },
@@ -246,6 +249,7 @@ const adminProductSchema = {
   ...productSchema,
   properties: {
     ...productSchema.properties,
+    previousSlugs: { type: "array", items: { type: "string" }, readOnly: true },
     sku: { type: "string", description: "Optional unique Studio stock code. Omit to preserve or send an empty string to clear." },
   },
 } as const;
@@ -255,6 +259,7 @@ const adminProductBodySchema = {
   required: [
     "id",
     "slug",
+    "status",
     "name",
     "category",
     "collection",

@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import type { Product } from "../data/catalog";
-import { defaultImage, metadata, productSchema } from "../utils/metadata";
+import { defaultImage, metadata, productMetadata, productSchema } from "../utils/metadata";
 
 type PageMetaProps = {
   path: string;
@@ -38,10 +38,13 @@ function upsertLink(rel: string, href: string) {
 
 export function PageMeta({ title, description: copy, path, image: photo, product, noIndex }: PageMetaProps) {
   useEffect(() => {
-    const { title: fullTitle, description, url: canonicalUrl, image, robots } = metadata(path, title, copy, photo, noIndex);
-    upsertMeta('meta[name="robots"]', { name: "robots", content: robots });
+    const preview = product && productMetadata(product);
+    const { title: fullTitle, description, url: canonicalUrl, image, robots } = preview ?? metadata(path, title, copy, photo, noIndex);
+    const imageAlt = preview?.imageAlt ?? (image === defaultImage ? "SEKANAE luxury accessories maison" : fullTitle);
+    upsertMeta('meta[name="robots"]', { name: "robots", content: noIndex ? "noindex,nofollow" : robots });
     upsertMeta('meta[property="og:type"]', { property: "og:type", content: product ? "product" : "website" });
-    upsertMeta('meta[property="og:image:alt"]', { property: "og:image:alt", content: image === defaultImage ? "SEKANAE luxury accessories maison" : fullTitle });
+    upsertMeta('meta[property="og:image:alt"]', { property: "og:image:alt", content: imageAlt });
+    upsertMeta('meta[name="twitter:image:alt"]', { name: "twitter:image:alt", content: imageAlt });
     document.head.querySelectorAll('meta[property="og:image:width"], meta[property="og:image:height"], #product-schema').forEach(node => node.remove());
     if (product) {
       const script = document.createElement("script");

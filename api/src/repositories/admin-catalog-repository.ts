@@ -72,7 +72,7 @@ export async function upsertProductInDatabase(product: ProductWrite, options: { 
   const tags = product.tags ?? [];
   const isNew = product.isNew || tags.some((tag) => tag.toLowerCase() === "new arrival");
   const isBridalPreview = product.isBridalPreview || tags.some((tag) => tag.toLowerCase() === "bridal preview");
-  const status = product.status ?? "published";
+  const status = product.status ?? "draft";
   const sku = product.sku === undefined ? undefined : productSkuSchema.parse(product.sku);
 
   try {
@@ -110,11 +110,15 @@ export async function upsertProductInDatabase(product: ProductWrite, options: { 
           is_bridal_preview,
           status,
           active,
-          sku
+          sku,
+          seo_title,
+          meta_description
         )
-        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, nullif($20::text, ''))
+        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, nullif($20::text, ''), nullif($21::text, ''), nullif($22::text, ''))
         on conflict (id) do update set
           sku = case when $20::text is null then products.sku else excluded.sku end,
+          seo_title = case when $21::text is null then products.seo_title else excluded.seo_title end,
+          meta_description = case when $22::text is null then products.meta_description else excluded.meta_description end,
           slug = excluded.slug,
           name = excluded.name,
           category = excluded.category,
@@ -157,6 +161,8 @@ export async function upsertProductInDatabase(product: ProductWrite, options: { 
         true,
         Boolean(options.createOnly),
         sku,
+        product.seoTitle,
+        product.metaDescription,
       ],
     );
 
@@ -166,6 +172,11 @@ export async function upsertProductInDatabase(product: ProductWrite, options: { 
         : "This product has been archived. Refresh the product list before making changes."), { statusCode: 409 });
     }
 
+    // Older clients can reorder photos without sending alt text. An explicit
+    // empty map, on the other hand, clears overrides and restores name fallbacks.
+    const imageAlt = product.imageAlt ?? Object.fromEntries((await client.query<{url: string; alt: string}>(
+      "select url, alt from product_images where product_id = $1", [product.id],
+    )).rows.map(row => [row.url, row.alt]));
     await client.query("delete from product_images where product_id = $1", [product.id]);
     await client.query("delete from product_colors where product_id = $1", [product.id]);
     await client.query("delete from product_occasions where product_id = $1", [product.id]);
@@ -177,7 +188,7 @@ export async function upsertProductInDatabase(product: ProductWrite, options: { 
           insert into product_images (product_id, url, alt, sort_order)
           values ($1, $2, $3, $4)
         `,
-        [product.id, image, product.name, index],
+        [product.id, image, imageAlt[image] ?? "", index],
       );
     }
 
@@ -216,6 +227,9 @@ export async function upsertProductInDatabase(product: ProductWrite, options: { 
     await client.query("commit");
   } catch (error) {
     await client.query("rollback");
+    if (["products_slug_key", "product_urls_pkey"].includes((error as { constraint?: string }).constraint ?? "")) {
+      throw Object.assign(new Error("This URL belongs to another product or one of its previous links. Choose a different URL."), { statusCode: 409 });
+    }
     if ((error as { constraint?: string }).constraint === "products_sku_unique") {
       throw Object.assign(new Error("This SKU belongs to another product. Check active and archived products."), { statusCode: 409 });
     }

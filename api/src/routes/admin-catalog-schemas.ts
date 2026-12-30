@@ -2,12 +2,17 @@ import { publicationGaps } from "../../../packages/admin/src/readiness.js";
 import { z } from "zod";
 import { productSkuSchema } from "../../../packages/admin/src/workflows.js";
 
+import { searchLimits, slugPattern } from "../../../packages/catalog/src/product-search.js";
+
 const stockVersion = z.string().min(1).max(64).optional();
 
 export const productBodySchema = z.object({
   id: z.string().min(1),
   sku: productSkuSchema.optional(),
-  slug: z.string().min(1),
+  slug: z.string().trim().max(searchLimits.slug).regex(slugPattern, "Use lowercase letters, numbers and single hyphens for the product URL."),
+  seoTitle: z.string().trim().max(searchLimits.title).optional(),
+  metaDescription: z.string().trim().max(searchLimits.description).optional(),
+  imageAlt: z.record(z.string().url(), z.string().trim().max(searchLimits.alt)).optional(),
   name: z.string().min(1),
   category: z.string().min(1),
   collection: z.string().min(1),
@@ -30,7 +35,7 @@ export const productBodySchema = z.object({
   tags: z.array(z.string().min(1)).default([]),
   isNew: z.boolean().optional(),
   isBridalPreview: z.boolean().optional(),
-  status: z.enum(["draft", "published"]).default("published"),
+  status: z.enum(["draft", "published"]),
 });
 
 // Draft CSV rows need only name, category, price, stock and an explicit status.
@@ -38,7 +43,6 @@ export const productBodySchema = z.object({
 const flexibleProduct = productBodySchema.extend({
   price: z.number().finite().min(0).max(21474836.47).refine((value) => Math.abs(value * 100 - Math.round(value * 100)) < 0.000001, "Price must have at most two decimal places."),
   stock: z.number().int().min(0).max(2147483647),
-  status: z.enum(["draft", "published"]),
   colors: z.array(z.string().min(1)).default([]),
   material: z.string().default(""),
   occasion: z.array(z.string().min(1)).default([]),
@@ -52,6 +56,13 @@ const flexibleProduct = productBodySchema.extend({
 });
 
 function requireCompleteProduct(product: z.infer<typeof flexibleProduct>, ctx: z.RefinementCtx) {
+  const photos = new Set(product.images);
+  if (photos.size !== product.images.length) {
+    ctx.addIssue({ code: "custom", message: "Each photo can only appear once." });
+  }
+  if (Object.keys(product.imageAlt ?? {}).some(url => !photos.has(url))) {
+    ctx.addIssue({ code: "custom", message: "Alt text must belong to a photo on this product." });
+  }
   if (product.status !== "published") return;
   const gaps = publicationGaps(product);
   if (gaps.length) ctx.addIssue({code: "custom", message: "Required to publish — " + gaps.join(", ")});
@@ -60,7 +71,7 @@ function requireCompleteProduct(product: z.infer<typeof flexibleProduct>, ctx: z
 export const productImportBodySchema = flexibleProduct.superRefine(requireCompleteProduct);
 export const productSaveSchema = z.union([
   flexibleProduct.extend({ status: z.literal("draft") }),
-  productBodySchema.extend({ status: z.literal("published").default("published") }),
+  productBodySchema.extend({ status: z.literal("published") }),
 ]).superRefine(requireCompleteProduct);
 
 export const collectionBodySchema = z.object({

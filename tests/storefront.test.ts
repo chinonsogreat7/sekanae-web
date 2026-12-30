@@ -1,6 +1,6 @@
 import { PreviewPiece } from "../src/components/Piece";
 import { ProductReadiness } from "../src/admin/ProductReadiness";
-import { createProductDraft, draftToProduct } from "../src/admin/product-draft";
+import { createProductDraft, draftToProduct, productUrlError } from "../src/admin/product-draft";
 import { resolveWishlist, wishlistLink } from "../src/utils/wishlist-link";
 import { recommendPieces } from "../src/utils/pairings";
 import { giftDetails } from "../src/utils/gift-details";
@@ -15,13 +15,52 @@ import { products } from "../packages/catalog/src/index";
 import { destinations, findDestination } from "../packages/catalog/src/destinations";
 import { getAttemptKey, rememberOrder, resumableOrder, finishAttempt, discardAttempt } from "../src/utils/checkout";
 import { QuoteSummary } from "../src/components/QuoteSummary";
-import { metadata, productSchema } from "../src/utils/metadata";
+import { metadata, productMetadata, productSchema } from "../src/utils/metadata";
 import { CustomSelect } from "../src/components/CustomSelect";
 import { ProductImage } from "../src/components/ProductImage";
 import { TrustBrowserField } from "../src/admin/SecurityPanel";
 import { RecoveryCodesDialog } from "../src/admin/RecoveryCodesDialog";
 import { CheckoutEvidencePanel } from "../src/admin/CheckoutEvidencePanel";
 import { AdminGlobalSearch } from "../src/admin/AdminGlobalSearch";
+
+test("Studio suggests readable URLs, preserves custom paths and rejects reserved links", () => {
+  const draft = { ...createProductDraft(), name: "  Éclat & Or  " };
+  assert.equal(draftToProduct(draft).slug, "eclat-or");
+  assert.equal(draftToProduct({ ...draft, name: "星", slug: "star" }).id, "p-star");
+  assert.equal(draftToProduct({ ...draft, name: "a".repeat(127) + " gold" }).slug, "a".repeat(127));
+  const existing = { ...products[0], slug: "eclat-or", previousSlugs: ["or"] };
+  assert.match(productUrlError(draft, [existing], true), /Another product/);
+  for (const slug of ["", "two--parts", "A", "../admin", "a?b", "a".repeat(129)]) {
+    assert.match(productUrlError({ ...draft, slug }, [], false), /lowercase/);
+  }
+  const edited = { ...draft, slug: "or", id: existing.id };
+  assert.equal(productUrlError(edited, [existing], false), "");
+  assert.match(productUrlError(edited, [existing], true), /Another product/);
+  assert.equal(draftToProduct({ ...edited, name: "Changed" }).slug, "or");
+});
+
+test("SEO overrides and photo descriptions follow the cover without changing the product name", () => {
+  const cover = "https://example.test/w_400,h_500/piece.jpg";
+  const draft = { ...createProductDraft(), name: "Éclat", description: "A fine chain.",
+    images: [cover, "https://example.test/side.jpg"],
+    imageAlt: { [cover]: "  Clasp in detail  ", "https://example.test/deleted.jpg": "Removed" },
+    seoTitle: "  Chain & clasp  ", metaDescription: "  View the clasp.  " };
+  const product = draftToProduct(draft);
+  assert.deepEqual(product.imageAlt, { [cover]: "Clasp in detail" });
+  const preview = productMetadata(product);
+  assert.equal(preview.title, "Chain & clasp");
+  assert.equal(preview.description, "View the clasp.");
+  assert.equal(preview.imageAlt, "Clasp in detail");
+  assert.equal(preview.robots, "noindex,nofollow");
+  assert.equal(JSON.parse(productSchema(product)).name, "Éclat");
+  assert.match(renderToStaticMarkup(createElement(ProductImage, {
+    images: product.images, imageAlt: product.imageAlt, alt: product.name,
+  })), /alt="Clasp in detail"/);
+  const fallback = productMetadata({ ...product, images: [...product.images].reverse(), seoTitle: "", metaDescription: "" });
+  assert.equal(fallback.imageAlt, product.name);
+  assert.equal(fallback.title, "Éclat | SEKANAE");
+  assert.equal(fallback.description, product.description);
+});
 
 test("Studio search has a native label and references results only while they exist", () => {
   const html = renderToStaticMarkup(createElement(AdminGlobalSearch, {

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { searchLimits } from "../../packages/catalog/src/product-search.js";
 import { productImportRowsFromCsv, productCsvRowToProduct } from "../../src/admin/product-csv.js";
 
 const databaseUrl = process.env.CSV_TEST_DATABASE_URL;
@@ -58,6 +60,8 @@ test("Studio SKU survives draft edits and archiving, and cannot be reused concur
     assert.equal(firstPhoto.statusCode,200,firstPhoto.body);
     assert.equal((await photos(snapshot.stockVersion,snapshot.sku,[cover])).statusCode,409);
     const current=async()=> (await list()).find((p:{id:string})=>p.id===saved.id);
+    assert.equal((await photos((await current()).stockVersion,snapshot.sku,[cover])).statusCode,409);
+    assert.equal((await photos((await current()).stockVersion,snapshot.sku,[side,side])).statusCode,400);
     assert.equal((await photos((await current()).stockVersion,snapshot.sku,[side])).statusCode,200);
     const after=await current();
     assert.deepEqual(after.images,[cover,side]);
@@ -126,6 +130,99 @@ test("reviewed CSV imports persist minimal fields and reject duplicates without 
   } finally {
     await getPool().query("delete from audit_logs where entity_id=$1", [product.id]);
     await getPool().query("delete from products where id=$1", [product.id]);
+    await app.close();
+    await closePool();
+  }
+});
+
+test("Product search fields and public URL history survive edits without exposing drafts", { skip: !databaseUrl }, async () => {
+  assert.ok(["localhost", "127.0.0.1"].includes(new URL(databaseUrl!).hostname));
+  process.env.NODE_ENV = "test";
+  process.env.DATABASE_URL = databaseUrl;
+  process.env.ADMIN_API_KEY = "csv-integration-local-key";
+  const { buildServer } = await import("../src/server.js");
+  const { getPool, closePool } = await import("../src/db/pool.js");
+  const { products } = await import("../../packages/catalog/src/index.js");
+  const app = await buildServer();
+  app.log.level = "silent";
+  const headers = { authorization: "Bearer csv-integration-local-key" };
+  const stamp = Date.now();
+  const first = ("first-" + stamp).padEnd(searchLimits.slug, "a");
+  const id = "p-" + first;
+  const otherId = "p-other-" + stamp;
+  const second = "second-" + stamp;
+  const images = ["https://example.test/w_400,h_500/cover.jpg", "https://example.test/side.jpg"];
+  const draft = {
+    ...products[0], id, sku: "SEARCH-" + stamp, slug: "private-" + stamp, status: "draft", images,
+    seoTitle: "A title & brand", metaDescription: "A custom summary.",
+    imageAlt: { [images[0]]: products[0].name, [images[1]]: "Side view" },
+  };
+  const save = (payload: object) => app.inject({ method: "POST", url: "/api/admin/products", headers, payload });
+  const edit = async (payload: object) => {
+    const response = await save(payload);
+    assert.equal(response.statusCode, 200, response.body);
+    return response.json().data;
+  };
+  const read = (slug: string) => app.inject({ url: "/api/products/" + slug });
+  try {
+    for (const patch of [
+      { slug: "invalid/slug" }, { slug: "a--b" }, { slug: first + "x" }, { seoTitle: "x".repeat(101) },
+      { metaDescription: "x".repeat(321) }, { imageAlt: { [images[0]]: "x".repeat(251) } },
+      { imageAlt: { "https://example.test/missing.jpg": "Unrelated" } }, { images: [images[0], images[0]] },
+    ]) {
+      assert.equal((await save({ ...draft, ...patch })).statusCode, 400);
+    }
+    const saved = await edit(draft);
+    assert.deepEqual(saved.imageAlt, draft.imageAlt);
+    assert.equal((await save({ ...saved, status: undefined, seoTitle: "Updated" })).statusCode, 400);
+    assert.equal((await read(draft.slug)).statusCode, 404);
+    // Render reruns the migration on startup. Explicit alt text must survive.
+    await getPool().query(await readFile("database/migrations/032_product_search.sql", "utf8"));
+    const moved = await edit({
+      ...saved, name: "Renamed item", slug: first, images: [...images].reverse(),
+      seoTitle: undefined, metaDescription: undefined, imageAlt: undefined,
+    });
+    assert.equal(moved.seoTitle, draft.seoTitle);
+    assert.deepEqual(moved.imageAlt, draft.imageAlt);
+    assert.equal(moved.metaDescription, draft.metaDescription);
+    const visible = await edit({ ...moved, status: "published" });
+    assert.equal((await read(first)).statusCode, 200);
+    assert.equal((await read(draft.slug)).statusCode, 404);
+    const stale = await save({ ...moved, slug: "stale-" + stamp, status: "published" });
+    assert.equal(stale.statusCode, 409);
+    assert.equal((await read("stale-" + stamp)).statusCode, 404);
+    const renamed = await edit({ ...visible, slug: second });
+    assert.deepEqual(renamed.previousSlugs, [first]);
+    const resolved = (await read(first)).json().data;
+    assert.equal(resolved.slug, second);
+    assert.equal(resolved.seoTitle, draft.seoTitle);
+    assert.equal(resolved.metaDescription, draft.metaDescription);
+    assert.deepEqual(resolved.imageAlt, draft.imageAlt);
+    assert.equal(resolved.images[0], images[1]);
+    assert.equal(resolved.previousSlugs, undefined);
+    assert.equal(resolved.sku, undefined);
+    assert.equal((await app.inject({ method: "DELETE", url: "/api/admin/products/" + id, headers })).statusCode, 200);
+    assert.equal((await read(first)).statusCode, 404);
+    assert.equal((await read(second)).statusCode, 404);
+    for (const slug of [first, second]) {
+      const conflict = await save({ ...draft, id: otherId, slug, sku: undefined });
+      assert.equal(conflict.statusCode, 409, conflict.body);
+      assert.match(conflict.json().error.message, /URL/);
+    }
+    assert.equal((await app.inject({ method: "POST", url: "/api/admin/products/" + id + "/restore", headers })).statusCode, 200);
+    assert.equal((await read(first)).json().data.slug, second);
+    const restored = await edit({ ...renamed, slug: first, seoTitle: "", metaDescription: "", imageAlt: {} });
+    assert.deepEqual(restored.previousSlugs, [second]);
+    const cleared = (await read(second)).json().data;
+    assert.equal(cleared.slug, first);
+    assert.ok(!cleared.seoTitle && !cleared.metaDescription);
+    assert.deepEqual(cleared.imageAlt ?? {}, {});
+    await edit({ ...restored, status: "draft" });
+    assert.equal((await read(first)).statusCode, 404);
+    assert.equal((await read(second)).statusCode, 404);
+  } finally {
+    await getPool().query("delete from audit_logs where entity_id=any($1)", [[id, otherId]]);
+    await getPool().query("delete from products where id=any($1)", [[id, otherId]]);
     await app.close();
     await closePool();
   }

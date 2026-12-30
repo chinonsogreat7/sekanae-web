@@ -1,8 +1,10 @@
 import "./validation-policy";
-import { createProductDraft, draftToProduct, parseList, productIdFromName, slugify, type ProductDraft } from "./product-draft";
+import { createProductDraft, draftToProduct, parseList, productIdFromName, productUrlError, type ProductDraft } from "./product-draft";
 import { createPortal } from "react-dom";
 import { isOnHold, publicationGaps, publicationHold } from "../../packages/admin/src/readiness";
 import { DraftPhotos } from "./DraftPhotos";
+import { ProductSearchFields } from "./ProductSearchFields";
+import { searchLimits } from "../../packages/catalog/src/product-search";
 import { ProductReadiness } from "./ProductReadiness";
 import { PreviewPiece } from "../components/Piece";
 import { commerce } from "../api/commerce";
@@ -437,7 +439,10 @@ function productToDraft(product: Product): ProductDraft {
     colors: product.colors.join(", "),
     material: product.material,
     occasion: product.occasion.join(", "),
-    images: product.images.join("\n"),
+    images: product.images,
+    imageAlt: product.imageAlt ?? {},
+    seoTitle: product.seoTitle ?? "",
+    metaDescription: product.metaDescription ?? "",
     description: product.description,
     detailsMaterials: product.details.materials,
     detailsDimensions: product.details.dimensions,
@@ -450,7 +455,7 @@ function productToDraft(product: Product): ProductDraft {
     isNew: Boolean(product.isNew),
     isBridalPreview: Boolean(product.isBridalPreview),
     tags: productTags(product).join(", "),
-    status: product.status ?? "published",
+    status: product.status ?? "draft",
   };
 }
 
@@ -555,6 +560,7 @@ function Studio({reset}: {reset:()=>void}) {
   const collectionImageInputRef = useRef<HTMLInputElement | null>(null);
   const categoryImageInputRef = useRef<HTMLInputElement | null>(null);
   const [adminProducts, setAdminProducts] = useState<Product[]>([]);
+  const [loadedProducts, setLoadedProducts] = useState(false);
   const [showArchivedProducts, setShowArchivedProducts] = useState(false);
   const [showArchivedCollections, setShowArchivedCollections] = useState(false);
   const productsRequestId = useRef(0);
@@ -640,9 +646,10 @@ function Studio({reset}: {reset:()=>void}) {
   const [securityMessage, setSecurityMessage] = useState<string | null>(null);
 
   const selectedProduct = useMemo(() => {
-    if (!routeProductId) return undefined;
-    return adminProducts.find((product) => product.id === routeProductId || product.slug === routeProductId);
-  }, [adminProducts, routeProductId]);
+    if (!routeProductId || routePath === "products/new") return undefined;
+    return adminProducts.find(product => product.id === routeProductId)
+      ?? adminProducts.find(product => product.slug === routeProductId);
+  }, [adminProducts, routeProductId, routePath]);
 
   const filteredProducts = useMemo(() => {
     const search = productSearch.trim().toLowerCase();
@@ -651,6 +658,9 @@ function Studio({reset}: {reset:()=>void}) {
       const matchesSearch = !search || [
         product.name,
         product.sku ?? "",
+        product.slug,
+        ...(product.previousSlugs ?? []),
+        product.seoTitle ?? "",
         product.category,
         product.collection,
         product.material,
@@ -945,6 +955,8 @@ function Studio({reset}: {reset:()=>void}) {
       if (requestId !== productsRequestId.current) return false;
       setProductMessage("Couldn’t refresh admin products. Please refresh to try again.");
       return false;
+    } finally {
+      if (requestId === productsRequestId.current) setLoadedProducts(true);
     }
   }
 
@@ -1129,7 +1141,17 @@ function Studio({reset}: {reset:()=>void}) {
       setProductMessage("Another product already uses this SKU.");
       return;
     }
+    const urlError = productUrlError(productDraft, adminProducts, routePath === "products/new");
+    if (urlError) {
+      setProductMessage(urlError);
+      document.getElementById("product-url")?.focus();
+      return;
+    }
     const product = { ...draftToProduct(productDraft), sku: sku.data };
+    if (routePath === "products/new" && adminProducts.some(item => item.id === product.id)) {
+      setProductMessage("This name generates an existing product ID. Change the name or edit the existing product.");
+      return;
+    }
     const gaps = publicationGaps(product);
     if (productDraft.status === "published" && gaps.length) {
       setProductMessage("Required to publish — " + gaps.join(", "));
@@ -1345,14 +1367,12 @@ function Studio({reset}: {reset:()=>void}) {
 
   function updateProductName(value: string) {
     setProductDraft((current) => {
-      const generatedSlug = slugify(value);
       // An imported product's generated identity must survive a rename.
       const creating = routePath === "products/new";
 
       return {
         ...current,
         name: value,
-        slug: creating ? generatedSlug : current.slug,
         id: creating ? productIdFromName(value) : current.id,
       };
     });
@@ -1414,17 +1434,21 @@ function Studio({reset}: {reset:()=>void}) {
   }
 
   function setProductImages(images: string[]) {
-    setProductDraft((current) => ({ ...current, images: images.join("\n") }));
+    setProductDraft((current) => ({
+      ...current,
+      images,
+      imageAlt: Object.fromEntries(Object.entries(current.imageAlt).filter(([url]) => images.includes(url))),
+    }));
   }
 
   function removeProductImage(index: number) {
-    const images = parseList(productDraft.images).filter((_, imageIndex) => imageIndex !== index);
+    const images = productDraft.images.filter((_, imageIndex) => imageIndex !== index);
     setProductImages(images);
     setProductImageError(null);
   }
 
   function makePrimaryProductImage(index: number) {
-    const images = parseList(productDraft.images);
+    const images = [...productDraft.images];
     const [image] = images.splice(index, 1);
 
     if (!image) return;
@@ -1434,7 +1458,7 @@ function Studio({reset}: {reset:()=>void}) {
   }
 
   function moveProductImage(index: number, direction: -1 | 1) {
-    const images = parseList(productDraft.images);
+    const images = [...productDraft.images];
     const nextIndex = index + direction;
 
     if (nextIndex < 0 || nextIndex >= images.length) return;
@@ -1506,9 +1530,9 @@ function Studio({reset}: {reset:()=>void}) {
 
       setProductDraft((current) => ({
         ...current,
-        images: [...parseList(current.images), ...uploadedUrls].join("\n"),
+        images: [...new Set([...current.images, ...uploadedUrls])],
       }));
-      setProductMessage(`${uploadedUrls.length} image${uploadedUrls.length === 1 ? "" : "s"} uploaded to Cloudinary. Save the product to publish the update.`);
+      setProductMessage(`${uploadedUrls.length} image${uploadedUrls.length === 1 ? "" : "s"} uploaded to Cloudinary. Save the product to keep the update.`);
     } catch (error) {
       setProductImageError(error instanceof Error ? error.message : "Image upload failed.");
     } finally {
@@ -2363,7 +2387,7 @@ function Studio({reset}: {reset:()=>void}) {
         </div>
         <ProductReadiness product={selectedProduct} />
         <div className="admin-product-detail-grid">
-          {selectedProduct.images[0] ? <img src={selectedProduct.images[0]} alt={selectedProduct.name} /> :
+          {selectedProduct.images[0] ? <img src={selectedProduct.images[0]} alt={selectedProduct.imageAlt?.[selectedProduct.images[0]] || selectedProduct.name} /> :
             <div className="admin-media-empty">No product photos yet.</div>}
           <div className="admin-product-facts">
             <span><strong>SKU</strong>{selectedProduct.sku || "Unassigned"}</span>
@@ -2421,8 +2445,8 @@ function Studio({reset}: {reset:()=>void}) {
         </dialog>, document.body)}
         <form id="studio-product" className="admin-product-form admin-product-form-standalone" onSubmit={saveProduct}>
           <div className="admin-generated-summary">
-            <span><strong>Product ID</strong>{productDraft.id || "Generated after product name"}</span>
-            <span><strong>Slug</strong>{productDraft.slug || "Generated after product name"}</span>
+            <span><strong>Product ID</strong>{previewProduct.id || "Generated after product name"}</span>
+            <span><strong>Product URL</strong>{previewProduct.slug ? "/product/" + previewProduct.slug : "Generated after product name"}</span>
           </div>
 
           <section className="admin-form-section">
@@ -2503,6 +2527,7 @@ function Studio({reset}: {reset:()=>void}) {
             <div>
               <h3>Media</h3>
               <p>Drafts can be saved without photos. The first image becomes the storefront cover.</p>
+              <p id="photo-alt-help">Describe what each photo shows, including the angle or detail. An empty field uses the product name.</p>
             </div>
             <div className="admin-form-stack">
               <div
@@ -2513,7 +2538,7 @@ function Studio({reset}: {reset:()=>void}) {
                 <div className="admin-media-dropzone">
                   <div>
                     <strong>{isUploadingImages ? "Uploading product photos" : "Drop product photos here"}</strong>
-                    <span>{parseList(productDraft.images).length} image{parseList(productDraft.images).length === 1 ? "" : "s"} selected. Use the first image as the storefront cover.</span>
+                    <span>{productDraft.images.length} image{productDraft.images.length === 1 ? "" : "s"} selected. Use the first image as the storefront cover.</span>
                   </div>
                   <button
                     className="admin-upload-button"
@@ -2537,29 +2562,37 @@ function Studio({reset}: {reset:()=>void}) {
 
                 {productImageError && <p className="admin-inline-error" role="alert">{productImageError}</p>}
 
-                {parseList(productDraft.images).length > 0 ? (
+                {productDraft.images.length > 0 ? (
                   <div className="admin-image-preview-grid admin-product-media-grid">
-                    {parseList(productDraft.images).map((image, index) => (
-                      <figure key={`${image}-${index}`}>
+                    {productDraft.images.map((image, index) => (
+                      <figure key={image}>
                         <div className="admin-media-frame">
-                          <img src={image} alt="" />
+                          <img src={image} alt={productDraft.imageAlt[image] || productDraft.name} />
                           {index === 0 && <span className="admin-primary-badge"><Star size={13} /> Primary</span>}
                         </div>
                         <figcaption>
-                          <span>Image {index + 1}</span>
+                          <label className="photo-alt-field">
+                            Alt text for image {index + 1}
+                            <textarea rows={3} maxLength={searchLimits.alt} value={productDraft.imageAlt[image] ?? ""}
+                              placeholder={productDraft.name || "Describe this view"} aria-describedby="photo-alt-help"
+                              onChange={event => {
+                                const value = event.target.value;
+                                setProductDraft(current => ({ ...current, imageAlt: { ...current.imageAlt, [image]: value } }));
+                              }} />
+                          </label>
                           <div className="admin-media-actions">
                             {index !== 0 && (
-                              <button type="button" onClick={() => makePrimaryProductImage(index)}>
+                              <button type="button" aria-label={`Make image ${index + 1} primary`} onClick={() => makePrimaryProductImage(index)}>
                                 <Star size={13} /> Primary
                               </button>
                             )}
                             <button type="button" onClick={() => moveProductImage(index, -1)} disabled={index === 0} aria-label={`Move image ${index + 1} up`}>
                               <ArrowUp size={13} />
                             </button>
-                            <button type="button" onClick={() => moveProductImage(index, 1)} disabled={index === parseList(productDraft.images).length - 1} aria-label={`Move image ${index + 1} down`}>
+                            <button type="button" onClick={() => moveProductImage(index, 1)} disabled={index === productDraft.images.length - 1} aria-label={`Move image ${index + 1} down`}>
                               <ArrowDown size={13} />
                             </button>
-                            <button type="button" onClick={() => removeProductImage(index)}>
+                            <button type="button" aria-label={`Remove image ${index + 1}`} onClick={() => removeProductImage(index)}>
                               <Trash2 size={13} /> Remove
                             </button>
                           </div>
@@ -2689,6 +2722,9 @@ function Studio({reset}: {reset:()=>void}) {
               </label>
             </div>
           </section>
+          <ProductSearchFields draft={productDraft} product={previewProduct} saved={selectedProduct}
+            urlError={productUrlError(productDraft, adminProducts, routePath === "products/new")}
+            onChange={patch => setProductDraft(current => ({ ...current, ...patch }))} />
         </form>
         {productMessage && <p role="status" className="admin-status">{productMessage}</p>}
       </section>
@@ -3629,7 +3665,11 @@ function Studio({reset}: {reset:()=>void}) {
     if (routePath === "dashboard") return renderDashboard();
     if (routePath === "products") return renderProductsList();
     if (routePath === "products/new") return renderProductForm("New Product");
-    if (routePath.startsWith("products/") && routePath.endsWith("/edit")) return renderProductForm("Edit Product");
+    if (routePath.startsWith("products/") && routePath.endsWith("/edit")) {
+      if (loadedProducts && !selectedProduct) return renderProductDetail();
+      if (!selectedProduct || productDraft.id !== selectedProduct.id) return <p role="status">Loading product…</p>;
+      return renderProductForm("Edit Product");
+    }
     if (routePath.startsWith("products/")) return renderProductDetail();
     if (routePath === "orders") return renderOrders();
     if (routePath === "customers") return renderCustomers();

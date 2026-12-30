@@ -22,7 +22,7 @@ export function ProductCard({ product, onQuickView }: ProductCardProps) {
     <article className="product-card">
       <Link to={productUrl} className="product-image-link">
         <ProductImage
-          images={product.images}
+          images={product.images} imageAlt={product.imageAlt}
           alt={product.name}
           sizes="(max-width: 359px) 90vw, (max-width: 1180px) 46vw, 24vw"
           decoding="async"

@@ -75,7 +75,7 @@ async function seedCatalog() {
             insert into product_images (product_id, url, alt, sort_order)
             values ($1, $2, $3, $4)
           `,
-          [product.id, image, product.name, index],
+          [product.id, image, product.imageAlt?.[image] ?? "", index],
         );
       }
 

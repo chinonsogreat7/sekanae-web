@@ -3,8 +3,8 @@ import {ShoppingTools} from "../components/ShoppingTools";
 import { Piece } from "../components/Piece";
 import { ChevronRight, Heart } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
-import { ApiError, getProduct } from "../api/client";
+import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
+import { ApiError, getProduct, invalidateCatalog } from "../api/client";
 import { PageMeta } from "../components/PageMeta";
 import { ProductCard } from "../components/ProductCard";
 import { useStore } from "../context/store-context";
@@ -26,9 +26,9 @@ function readRecentlyViewedProductIds() {
 
 export function ProductPage() {
   const { slug } = useParams();
+  const { search, hash } = useLocation();
   const { currency, exchangeRates, addToCart, toggleWishlist, isWishlisted, wishlist } = useStore();
   const { products, error: catalogError, loading: catalogLoading } = useCatalog();
-  const fallbackProduct = products.find((item) => item.slug === slug);
   const [apiProduct, setApiProduct] = useState<Product | null>(null);
   const [isLoadingProduct, setIsLoadingProduct] = useState(Boolean(slug));
   const [productError, setProductError] = useState<string | null>(null);
@@ -36,9 +36,13 @@ export function ProductPage() {
   const [notFound, setNotFound] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const isCurrentProduct = resolvedSlug === slug;
+  // An open shop tab can still list this same item under its old URL.
+  // Check membership by stable ID once the current detail request resolves.
+  const detail = isCurrentProduct && apiProduct?.slug === slug ? apiProduct : null;
+  const fallbackProduct = products.find(item => detail ? item.id === detail.id : item.slug === slug);
   const absentFromCatalog = !catalogLoading && !catalogError && !fallbackProduct;
-  const unavailable = (isCurrentProduct && notFound) || absentFromCatalog;
-  const product = unavailable || !fallbackProduct ? undefined : (apiProduct?.slug === slug ? apiProduct : fallbackProduct);
+  const unavailable = isCurrentProduct && (notFound || absentFromCatalog);
+  const product = unavailable || !fallbackProduct ? undefined : detail ?? fallbackProduct;
   const [params, setParams] = useSearchParams();
   const variant = params.get("color") ?? "";
   const selectedColor = product?.colors.includes(variant) ? variant : product?.colors[0] ?? "Default";
@@ -71,6 +75,8 @@ export function ProductPage() {
     getProduct(slug)
       .then((nextProduct) => {
         if (!isCurrent) return;
+        // The canonical navigation below should also refresh links in the shop and cart.
+        if (nextProduct.slug !== slug) invalidateCatalog();
         setApiProduct(nextProduct);
         setNotFound(false);
         setResolvedSlug(slug);
@@ -104,6 +110,12 @@ export function ProductPage() {
     });
   }, [product]);
 
+  // A previous public URL resolves to the current product. Keep variant links
+  // and anchors intact and replace history so Back cannot loop on the alias.
+  if (isCurrentProduct && apiProduct && apiProduct.slug !== slug) {
+    return <Navigate replace to={{ pathname: "/product/" + apiProduct.slug, search, hash }} />;
+  }
+
   if (!product) {
     return (
       <div className="page section-pad">
@@ -121,11 +133,8 @@ export function ProductPage() {
   return (
     <div className="page">
       <PageMeta
-        title={product.name}
         path={`/product/${product.slug}`}
         product={product}
-        image={product.images[0]}
-        description={product.description}
       />
       <nav className="breadcrumb" aria-label="Breadcrumb">
         <Link to="/shop">Shop</Link>

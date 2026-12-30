@@ -82,6 +82,25 @@ export function metadata(path: string, title?: string, description?: string, ima
   };
 }
 
+// Both the build-time HTML and the client use this exact search preview.
+export function productMetadata(product: Product) {
+  const cover = product.images[0];
+  const meta = metadata(
+    "/product/" + product.slug,
+    product.name,
+    product.metaDescription?.trim() || product.description,
+    cover,
+    product.status === "draft",
+  );
+  return {
+    ...meta,
+    title: product.seoTitle?.trim() || meta.title,
+    imageAlt: meta.image === defaultImage
+      ? "SEKANAE luxury accessories maison"
+      : product.imageAlt?.[cover]?.trim() || product.name,
+  };
+}
+
 export function productSchema(product: Product) {
   return JSON.stringify({
     "@context": "https://schema.org",
