@@ -13,7 +13,7 @@ import { useStore } from "../context/store-context";
 import { QuoteSummary } from "../components/QuoteSummary";
 import { useCartQuote } from "../hooks/useCartQuote";
 
-import { destinations } from "../../packages/catalog/src/destinations";
+import { deliveryDestinations } from "../../packages/catalog/src/destinations";
 import { discardAttempt, getAttemptKey, rememberOrder } from "../utils/checkout";
 
 function readFormValue(formData: FormData, key: string) {
@@ -52,7 +52,7 @@ export function CheckoutPage() {
     const timer=window.setTimeout(()=>void commerce("activity",{event:"checkout"}).catch(()=>{}),250);
     return ()=>window.clearTimeout(timer);
   },[hasCartItems]);
-  const [country,setCountry]=useState("");
+  const [country, setCountry] = useState(deliveryDestinations[0].name);
   const quoteState = useCartQuote(country);
   const hasGiftWrap = cartItems.some((item) => item.giftWrap);
 
@@ -128,7 +128,7 @@ export function CheckoutPage() {
           <h1>Secure Checkout</h1>
           <div className="checkout-assurance">
             <span><LockKeyhole size={16} /> Encrypted payment</span>
-            <span><Truck size={16} /> International shipping</span>
+            <span><Truck size={16} /> Delivery in Malta</span>
             <span><CreditCard size={16} /> Secure Stripe checkout</span>
           </div>
           {!hasCartItems ? (
@@ -154,7 +154,7 @@ export function CheckoutPage() {
             : <div className="checkout-account-status"><div><strong>Guest checkout</strong><span>No account needed. We’ll email your order confirmation.</span></div><button type="button" onClick={() => openAccountPrompt("Sign in to use your saved details.", "sign-in")}>Already a customer? Sign in</button></div>}
             <div className="checkout-section-heading">
               <h2>Delivery details</h2>
-              <p>We use these details for shipping and order updates before handing payment to Stripe.</p>
+              <p>We currently deliver only in Malta. Allow 1–2 working days for processing before dispatch.</p>
             </div>
             <div className="form-grid">
               <label>
@@ -177,7 +177,7 @@ export function CheckoutPage() {
                 required
                 autoComplete="country-name"
                 value={country}
-                options={["", ...destinations.map(({ name }) => name)].map((value) => ({ value, label: value || "Select country" }))}
+                options={deliveryDestinations.map(({ name }) => ({ value: name, label: name }))}
               />
               <label>First name<input key={`first-${customerAccount?.email ?? "guest"}`} name="firstName" required defaultValue={customerAccount?.firstName ?? ""} autoComplete="given-name" /></label>
               <label>Last name<input key={`last-${customerAccount?.email ?? "guest"}`} name="lastName" required defaultValue={customerAccount?.lastName ?? ""} autoComplete="family-name" /></label>

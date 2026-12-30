@@ -12,7 +12,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CatalogFeedback } from "../src/components/CatalogFeedback";
 import { products } from "../packages/catalog/src/index";
-import { destinations, findDestination } from "../packages/catalog/src/destinations";
+import { deliveryDestinations, destinations, findDestination } from "../packages/catalog/src/destinations";
 import { getAttemptKey, rememberOrder, resumableOrder, finishAttempt, discardAttempt } from "../src/utils/checkout";
 import { QuoteSummary } from "../src/components/QuoteSummary";
 import { metadata, productMetadata, productSchema } from "../src/utils/metadata";
@@ -216,7 +216,7 @@ test("a last-unit quote offers the previous payment only for the matching cart",
 
 test("delivery uses a required native field and consistent country names and codes", () => {
   const html = renderToStaticMarkup(createElement(CustomSelect, {
-    label: "Country", name: "country", options: destinations.map(item => item.name),
+    label: "Country", name: "country", options: deliveryDestinations.map(item => item.name),
     required: true, autoComplete: "country-name",
   }));
   assert.match(html, /<select[^>]+required=""/);
@@ -224,7 +224,7 @@ test("delivery uses a required native field and consistent country names and cod
   for (const option of destinations) {
     assert.equal(findDestination(option.code), option);
     assert.equal(findDestination(option.name), option);
-    assert.ok(html.includes(option.name));
+    assert.equal(html.includes(option.name), option.code === "MT");
   }
   assert.equal(findDestination("XX"), undefined);
 });

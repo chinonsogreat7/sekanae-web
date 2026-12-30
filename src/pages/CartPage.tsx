@@ -90,7 +90,7 @@ export function CartPage() {
           ) : (
             <>
               <p className="summary-note">Add a piece to your cart before checkout. Shipping and totals will update once there is something to send.</p>
-              <div><span>International shipping</span><strong>Not calculated</strong></div>
+              <div><span>Delivery in Malta</span><strong>Not calculated</strong></div>
               <div className="summary-total"><span>Total</span><strong>{formatMoney(0, currency, exchangeRates)}</strong></div>
               <Link to="/shop" className="primary-button">Shop the collection</Link>
             </>

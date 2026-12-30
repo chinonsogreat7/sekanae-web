@@ -10,7 +10,7 @@ import { studioTransaction } from "../auth/studio-login.js";
 import { recordAuditLog } from "../repositories/audit-repository.js";
 import { customerEmailFromRequest } from "./customer-wishlist.js";
 import { queueNotice, ownerEmail } from "../services/notices.js";
-import { destinations } from "../../../packages/catalog/src/destinations.js";
+import { acceptsDelivery, destinations } from "../../../packages/catalog/src/destinations.js";
 
 const id = z.string().min(1).max(200);
 const decision = z.discriminatedUnion("kind", [
@@ -67,7 +67,7 @@ export async function registerCommerce(app: FastifyInstance) {
       );
     return ok({ saved: true });
   });
-  app.get("/delivery", async () => ok(await rates()));
+  app.get("/delivery", async () => ok((await rates()).filter((r: { country: string }) => acceptsDelivery(r.country))));
   app.get("/reviews/:product", async (req) => {
     const { product } = z.object({ product: id }).parse(req.params);
     if (!hasDatabase()) return ok([]);

@@ -1,5 +1,7 @@
 import {Returns} from "../components/Returns";
-import { destinations } from "../../packages/catalog/src/destinations";
+import { maltaFreeDeliveryEUR } from "../../packages/catalog/src/destinations";
+import { useEffect, useState } from "react";
+import { commerce } from "../api/commerce";
 import { Link } from "react-router-dom";
 import { pages } from "../utils/metadata";
 import { PageMeta } from "../components/PageMeta";
@@ -51,26 +53,35 @@ function LegalPage({ path, updated, sections }: LegalPageProps) {
 }
 
 export function ShippingPage() {
+  type Rate = { country: string; amount: string; min: number; max: number };
+  const [rate, setRate] = useState<Rate>();
+  useEffect(() => {
+    let current = true;
+    commerce<Rate[]>("delivery").then(rows => {
+      if (current) setRate(rows.find(row => row.country === "MT"));
+    }).catch(() => {});
+    return () => { current = false; };
+  }, []);
   return (
     <LegalPage
       path="/shipping"
-      updated="December 26, 2026"
+      updated="December 30, 2026"
       sections={[
         {
-          title: "Delivery regions",
-          body: `We deliver to ${new Intl.ListFormat("en").format(destinations.map(({ name }) => name))}. Review shipping costs in your order summary before payment.`,
+          title: "Delivery in Malta",
+          body: `We currently deliver only within Malta. ${rate ? "Standard delivery costs €" + Number(rate.amount).toFixed(2) + ". " : ""}Delivery is free on orders of €${maltaFreeDeliveryEUR} or more after discounts. Review the total at checkout before paying.`,
         },
         {
           title: "Processing time",
-          body: "In-stock accessories are prepared with care before dispatch. Bridal preview pieces, gift packaging, and special handling requests may require additional preparation time.",
+          body: "Please allow 1–2 working days to prepare your order." + (rate ? ` Delivery takes an estimated ${rate.min}–${rate.max} working days after dispatch.` : " See checkout for your delivery estimate."),
         },
         {
           title: "Tracking",
           body: "Orders ship with tracked delivery whenever a carrier service is available. Tracking details are sent to the email used at checkout after fulfillment begins.",
         },
         {
-          title: "Duties and taxes",
-          body: "Import duties, local taxes, and customs fees may apply depending on destination. Where duties-paid options are not available, the recipient may be responsible for local charges before delivery.",
+          title: "International delivery",
+          body: "International delivery and local collection are currently unavailable.",
         },
       ]}
     />

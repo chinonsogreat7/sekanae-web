@@ -1,4 +1,4 @@
-import { findDestination } from "../../../packages/catalog/src/destinations.js";
+import { acceptsDelivery, findDestination, maltaFreeDeliveryEUR } from "../../../packages/catalog/src/destinations.js";
 import { getPool, hasDatabase } from "../db/pool.js";
 import { evaluatePromo, getPromoCode } from "./promo-service.js";
 import { baseCurrency, type CurrencyCode } from "../../../packages/catalog/src/index.js";
@@ -44,11 +44,12 @@ export async function calculateOrderPricing(
   subtotal: number,
   currency?: CurrencyCode,
   promoCode?: string,
-  country?: string,
+  country = "MT",
 ): Promise<OrderPricing> {
   const settings = await getStoreSettings();
   const selectedCurrency = currency ?? (settings.defaultCurrency as CurrencyCode);
-  const code = country && findDestination(country)?.code;
+  if (!acceptsDelivery(country)) throw new Error("Delivery destination unavailable");
+  const code = findDestination(country)?.code;
   const rate =
     code && hasDatabase()
       ? (
@@ -58,11 +59,8 @@ export async function calculateOrderPricing(
           )
         ).rows[0]
       : undefined;
-  const shipping = convertFromBaseCurrency(
-    rate ? rate.amount_cents / 100 : settings.defaultShippingAmount,
-    selectedCurrency,
-    settings.exchangeRates,
-  );
+  // Never silently fall through to the old store-wide €0 default in production.
+  if (hasDatabase() && !rate) throw Object.assign(new Error("Delivery rate unavailable"), { statusCode: 503 });
   const delivery = rate ? { min: rate.min_days, max: rate.max_days } : undefined;
   const promo = promoCode ? await getPromoCode(promoCode) : undefined;
   const promotion = promoCode
@@ -72,7 +70,16 @@ export async function calculateOrderPricing(
         convertFromBaseCurrency(promo?.minimumSubtotal ?? 0, selectedCurrency, settings.exchangeRates),
       )
     : { discount: 0 };
-  const taxableAmount = roundMoney(subtotal - promotion.discount + shipping);
+  const merchandise = roundMoney(subtotal - promotion.discount);
+  const threshold = convertFromBaseCurrency(maltaFreeDeliveryEUR, selectedCurrency, settings.exchangeRates);
+  const shipping = code === "MT" && merchandise >= threshold
+    ? 0
+    : convertFromBaseCurrency(
+        rate ? rate.amount_cents / 100 : settings.defaultShippingAmount,
+        selectedCurrency,
+        settings.exchangeRates,
+      );
+  const taxableAmount = roundMoney(merchandise + shipping);
 
   if (settings.vatIncluded) {
     return {

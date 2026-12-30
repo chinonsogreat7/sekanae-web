@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useStore } from "../context/store-context";
 import { useCatalog } from "../context/CatalogContext";
-import { destinations } from "../../packages/catalog/src/destinations";
+import { maltaFreeDeliveryEUR } from "../../packages/catalog/src/destinations";
 import { commerce } from "../api/commerce";
 import { formatMoney } from "../utils/money";
 import type { Product } from "../data/catalog";
@@ -22,12 +22,11 @@ export function ShoppingTools({
   const { customerAccount, openAccountPrompt, currency, exchangeRates } = useStore();
   const [reviews, setReviews] = useState<Review[]>([]),
     [rates, setRates] = useState<Rate[]>([]);
-  const [country, choose] = useState(""),
-    [other, compare] = useState(""),
+  const [other, compare] = useState(""),
     [status, say] = useState(""),
     [sharing, share] = useState("");
   const [loaded, setLoaded] = useState(false);
-  const rate = rates.find((r) => r.country === country);
+  const rate = rates.find((r) => r.country === "MT");
   const selected = products.find((p) => p.id === other);
   useEffect(() => {
     let current = true;
@@ -74,33 +73,17 @@ export function ShoppingTools({
       <small role="status">{sharing}</small>
       <details>
         <summary>Delivery estimate</summary>
-        <label>
-          Destination
-          <select value={country} onChange={(e) => choose(e.target.value)}>
-            <option value="">Choose a country</option>
-            {destinations.map((d) => (
-              <option key={d.code} value={d.code}>
-                {d.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        {country && (
-          <p role="status">
-            {rate ? (
-              formatMoney(Number(rate.amount), currency, exchangeRates) +
-              " · " +
-              rate.min +
-              "–" +
-              rate.max +
-              " business days"
-            ) : (
-              <>
-                See the delivery fee at checkout. <Link to="/client-care">Ask about timing</Link>
-              </>
-            )}
-          </p>
-        )}
+        <p>Delivery in Malta only. Orders take 1–2 working days to prepare.</p>
+        <p role="status">
+          {rate ? (
+            <>
+              {formatMoney(Number(rate.amount), currency, exchangeRates)} for delivery in {rate.min}–{rate.max} working days after dispatch.
+              {" "}Free on orders of {formatMoney(maltaFreeDeliveryEUR, currency, exchangeRates)} or more after discounts.
+            </>
+          ) : (
+            <>See the delivery fee at checkout. <Link to="/client-care">Ask about timing</Link></>
+          )}
+        </p>
       </details>
       {products.length > 1 && (
         <details>

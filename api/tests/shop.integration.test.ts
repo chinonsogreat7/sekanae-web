@@ -98,24 +98,56 @@ test("launch, stock, fulfilment and reporting", { skip: !database }, async (t) =
         }
       },
     );
-    await t.test("configured free delivery and fees work for every destination by name and code", async () => {
+    await t.test("international rates stay private and cannot be ordered by name or code", async () => {
       const setup = (await get("admin/operations", headers)).json().data;
       assert.equal(setup.apiMonitoringConfigured, false);
-      assert.deepEqual(setup.rates, []);
-      assert.equal((await post("cart/quote", { items, country: "MT", currency: "EUR" })).json().data.delivery, undefined);
-      for (const [index, { code, name }] of destinations.entries()) {
-        const amount = index === 0 ? 0 : index + 0.95;
-        const estimate = { min: index + 1, max: index + 4 };
-        const saved = await admin({ kind: "rate", id: code, amount, ...estimate });
+      assert.deepEqual(setup.rates.map((r: {country: string}) => r.country), ["MT"]);
+      for (const { code, name } of destinations) {
+        if (code === "MT") continue;
+        const saved = await admin({ kind: "rate", id: code, amount: 25, min: 3, max: 5 });
         assert.equal(saved.statusCode, 200, saved.body);
         for (const country of [code, name]) {
-          const quote = (await post("cart/quote", { country, currency: "EUR", items })).json().data;
-          assert.equal(quote.shipping, amount, country);
-          assert.deepEqual(quote.delivery, estimate, country);
-          assert.equal(quote.total, 640 + amount, country);
+          assert.equal((await post("cart/quote", { country, currency: "EUR", items })).statusCode, 400);
+          assert.equal((await post("orders", {
+            customer: { name: "Test", email }, items, currency: "EUR",
+            shippingAddress: { country, city: "Town", line1: "Street" },
+          })).statusCode, 400);
         }
       }
-      assert.equal((await get("delivery")).json().data.length, destinations.length);
+      assert.equal((await get("admin/operations", headers)).json().data.rates.length, destinations.length);
+      const rates = (await get("delivery")).json().data;
+      assert.equal(rates.length, 1);
+      assert.equal(rates[0].country, "MT");
+      assert.equal(Number(rates[0].amount), 4.5);
+    });
+    await t.test("cart, quote and saved order agree below and at the Malta threshold", async () => {
+      try {
+        for (const [cents, shipping] of [[6499, 4.5], [6500, 0]]) {
+          await db.query("update products set price_cents=$1 where id=$2", [cents, product]);
+          for (const country of [undefined, "MT", "Malta", " mt "]) {
+            const response = await post("cart/quote", { items, country, currency: "EUR" });
+            const q = response.json().data;
+            assert.equal(q.canCheckout, true);
+            assert.equal(q.shipping, shipping);
+            assert.deepEqual(q.delivery, { min: 2, max: 3 });
+            assert.equal(q.total, cents / 100 + shipping);
+          }
+          const order = await post("orders", {
+            customer: { name: "Test", email }, items, currency: "EUR",
+            shippingAddress: { country: "MT", city: "Valletta", line1: "Street" },
+            expectedTotal: cents / 100 + shipping,
+          });
+          assert.equal(order.statusCode, 200, order.body);
+          const id = order.json().data.id;
+          const stored = await db.query("select shipping_cents from orders where id=$1", [id]);
+          assert.equal(stored.rows[0].shipping_cents, shipping * 100);
+          await db.query("update orders set shipping_address=jsonb_set(shipping_address,'{country}',to_jsonb('GB'::text)) where id=$1", [id]);
+          assert.equal((await post("orders/" + id + "/checkout-session", { email })).statusCode, 409);
+          await db.query("delete from orders where id=$1", [id]);
+        }
+      } finally {
+        await db.query("update products set price_cents=64000 where id=$1", [product]);
+      }
     });
     await t.test("delivery and colour inventory govern quotes, holds and settlement", async () => {
       const state = await get("admin/operations", headers);
@@ -141,10 +173,10 @@ test("launch, stock, fulfilment and reporting", { skip: !database }, async (t) =
       assert.equal((await admin(save)).statusCode, 409);
       assert.equal((await admin({ kind: "rate", id: "MT", amount: 12, min: 2, max: 5 })).statusCode, 200);
       const cart = await post("cart/quote", { country: "Malta", currency: "EUR", items });
-      assert.equal(cart.json().data.shipping, 12);
+      assert.equal(cart.json().data.shipping, 0);
       assert.deepEqual(cart.json().data.delivery, {min:2,max:5});
       const delivery=(await get("delivery")).json().data.find((r:{country:string})=>r.country==="MT");
-      assert.equal(Number(delivery.amount),cart.json().data.shipping);
+      assert.equal(Number(delivery.amount),12);
       assert.equal(delivery.min,cart.json().data.delivery.min);
       assert.equal(delivery.max,cart.json().data.delivery.max);
       assert.equal(
@@ -166,7 +198,7 @@ test("launch, stock, fulfilment and reporting", { skip: !database }, async (t) =
           items,
           currency: "EUR",
           shippingAddress: { country: "MT", city: "Valletta", line1: "Street" },
-          expectedTotal: 652,
+          expectedTotal: 640,
           checkoutKey: randomUUID(),
         });
         assert.equal(res.statusCode, 200, res.body);
@@ -187,7 +219,7 @@ test("launch, stock, fulfilment and reporting", { skip: !database }, async (t) =
         eventId: "test",
         eventType: "test",
         paymentReference: "mock",
-        amountTotal: 65200,
+        amountTotal: 64000,
         currency: "eur",
       };
       await assert.rejects(completeStripePaymentInDatabase({ ...payment, amountTotal: 0 }));
