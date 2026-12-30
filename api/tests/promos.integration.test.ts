@@ -33,7 +33,7 @@ test("admin promos persist and match cart, orders, VAT and Stripe totals", { ski
   const orderIds: string[] = [];
   const quote = (extra = {}) => app.inject({ method: "POST", url: "/api/cart/quote", payload: { currency: "EUR", items, promoCode: code, ...extra } });
   const update = (extra = {}) => app.inject({ method: "PUT", url: `/api/admin/promos/${code}`, headers, payload: { ...input, ...extra } });
-  const orderPayload = { customer: { name: "Promo Test", email: "promo-test@example.com" }, shippingAddress: { line1: "1 Test Street", city: "Test", country: "MT" }, items, currency: "EUR", promoCode: code, expectedTotal: 274.94 };
+  const orderPayload = { customer: { name: "Promo Test", email: "promo-test@example.com" }, shippingAddress: { line1: "1 Test Street", city: "Test", country: "MT" }, items, currency: "EUR", promoCode: code, expectedTotal: 233.64 };
   try {
     await t.test("admin authentication, create, duplicate, list and percentage validation", async () => {
       assert.equal((await app.inject({ method: "POST", url: "/api/admin/promos", payload: input })).statusCode, 401);
@@ -51,19 +51,27 @@ test("admin promos persist and match cart, orders, VAT and Stripe totals", { ski
       assert.equal(response.statusCode, 200, response.body);
       const result = response.json().data;
       assert.equal(result.discount, 22);
-      assert.equal(result.tax, 41.94);
-      assert.equal(result.total, 274.94);
+      assert.equal(result.tax, 35.64);
+      assert.equal(result.total, 233.64);
       assert.equal(result.promoCode, code);
       config.VAT_INCLUDED = true;
       const inclusive = (await quote()).json().data;
-      assert.equal(inclusive.total, 233);
-      assert.equal(inclusive.tax, 35.54);
+      assert.equal(inclusive.total, 198);
+      assert.equal(inclusive.tax, 30.2);
       config.VAT_INCLUDED = false;
       const usd = (await quote({ currency: "USD" })).json().data;
       assert.equal(usd.discount, 23.98);
-      assert.equal(usd.tax, 45.71);
-      assert.equal(usd.total, 299.68);
+      assert.equal(usd.tax, 38.85);
+      assert.equal(usd.total, 254.67);
       assert.equal((await quote({ promoCode: "NO_SUCH_CODE" })).statusCode, 400);
+    });
+    await t.test("discounts can take a qualifying basket below the free delivery threshold", async () => {
+      const { calculateOrderPricing } = await import("../src/services/pricing-service.js");
+      await update({ minimumSubtotal: 0 });
+      try {
+        assert.equal((await calculateOrderPricing(70, "EUR", code)).shipping, 4.5);
+        assert.equal((await calculateOrderPricing(75, "EUR", code)).shipping, 0);
+      } finally { await update(); }
     });
     await t.test("saved orders and Stripe receive the exact reviewed discount", async () => {
       const response = await app.inject({ method: "POST", url: "/api/orders", payload: orderPayload });
@@ -72,9 +80,9 @@ test("admin promos persist and match cart, orders, VAT and Stripe totals", { ski
       orderIds.push(order.id);
       assert.equal(order.discount, 22);
       assert.equal(order.promoCode, code);
-      assert.equal(order.total, 274.94);
+      assert.equal(order.total, 233.64);
       const stored = await getPool().query("select discount_cents, promo_code, total_cents from orders where id=$1", [order.id]);
-      assert.deepEqual(stored.rows[0], { discount_cents: 2200, promo_code: code, total_cents: 27494 });
+      assert.deepEqual(stored.rows[0], { discount_cents: 2200, promo_code: code, total_cents: 23364 });
       config.STRIPE_SECRET_KEY = "sk_test_mock_only";
       const stripe = new Stripe(config.STRIPE_SECRET_KEY);
       let couponAmount = 0;
@@ -87,7 +95,7 @@ test("admin promos persist and match cart, orders, VAT and Stripe totals", { ski
       const sessionMock = t.mock.method(Object.getPrototypeOf(stripe.checkout.sessions), "create", async (params: Stripe.Checkout.SessionCreateParams) => {
         assert.deepEqual(params.discounts, [{ coupon: "coupon_test" }]);
         const charge = params.line_items!.reduce((sum, line) => sum + line.quantity! * line.price_data!.unit_amount!, 0) - couponAmount;
-        assert.equal(charge, 27494);
+        assert.equal(charge, 23364);
         return { id: "session_test", url: "https://example.com/mock-checkout" };
       });
       try { await createCheckoutSession(order.id, order.customer.email); }
@@ -111,7 +119,7 @@ test("admin promos persist and match cart, orders, VAT and Stripe totals", { ski
       assert.equal(changed.json().error.code, "PRICE_CHANGED");
       const removed = (await quote({ promoCode: undefined })).json().data;
       assert.equal(removed.discount, 0);
-      assert.equal(removed.total, 300.9);
+      assert.equal(removed.total, 259.6);
     });
   } finally {
     for (const id of orderIds) await getPool().query("delete from orders where id=$1", [id]);

@@ -1,4 +1,5 @@
 import {reserveOrder,releaseFailedAttempt} from "./reservations.js";
+import { acceptsDelivery } from "../../../packages/catalog/src/destinations.js";
 import Stripe from "stripe";
 import { syncIntentRefunds } from "./stripe-refunds.js";
 import { config } from "../config.js";
@@ -26,6 +27,9 @@ export async function createCheckoutSession(orderId: string, email: string) {
 
   if (!isPayable(order)) {
     throw new PaymentServiceError("ORDER_NOT_PAYABLE", "This order is not available for checkout.", 409);
+  }
+  if (!acceptsDelivery(order.shippingAddress.country)) {
+    throw new PaymentServiceError("ORDER_NOT_PAYABLE", "We currently deliver only to Malta. Please start a new checkout.", 409);
   }
 
   const stripe = getStripe();

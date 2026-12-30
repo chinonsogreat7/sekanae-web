@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { findDestination } from "../../../packages/catalog/src/destinations.js";
+import { acceptsDelivery } from "../../../packages/catalog/src/destinations.js";
 import { z } from "zod";
 import { ok } from "../http.js";
 import { openApiSchemas } from "../openapi/schemas.js";
@@ -24,7 +24,7 @@ const createOrderSchema = z.object({
   }),
   checkoutKey: z.string().uuid().optional(),
   shippingAddress: addressSchema.extend({
-    country: z.string().trim().refine((value) => Boolean(findDestination(value)), "Unsupported destination"),
+    country: z.string().trim().refine(acceptsDelivery, "We currently deliver only to Malta."),
   }),
   billingAddress: addressSchema.optional(),
   items: z.array(z.object({

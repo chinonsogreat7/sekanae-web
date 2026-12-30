@@ -1,3 +1,4 @@
+import { maltaFreeDeliveryEUR } from "../../packages/catalog/src/destinations";
 import type { CartQuote } from "../api/orders";
 import { formatCurrencyAmount } from "../utils/money";
 
@@ -46,15 +47,15 @@ export function QuoteSummary({ quote, loading, error, retry, destination, resume
             </div>
           )}
           <div>
-            <span>{destination ? "Shipping" : "Estimated shipping"}</span>
+            <span>{destination ? "Delivery in Malta" : "Estimated delivery in Malta"}</span>
             <strong>{quote.shipping === 0 ? "Complimentary" : money(quote.shipping)}</strong>
           </div>
           {quote.delivery && (
             <p>
-              {quote.delivery.min}–{quote.delivery.max} business days
+              Allow 1–2 working days for processing, then {quote.delivery.min}–{quote.delivery.max} working days for delivery.
             </p>
           )}
-          {!destination && <p>Delivery and total will update when you choose a country.</p>}
+          {quote.shipping > 0 && <p>Free Malta delivery from €{maltaFreeDeliveryEUR} after discounts.</p>}
           <div>
             <span>{quote.taxIncluded ? "VAT included" : "VAT"}</span>
             <strong>{money(quote.tax)}</strong>

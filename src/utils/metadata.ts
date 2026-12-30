@@ -28,7 +28,7 @@ export const pages: Record<string, { title: string; description: string }> = {
     "title": "Your Cart"
   },
   "/checkout": {
-    "description": "Complete secure checkout for selected SEKANAE accessories with international shipping.",
+    "description": "Complete secure checkout for selected SEKANAE accessories with delivery in Malta.",
     "title": "Secure Checkout"
   },
   "/checkout/success": {

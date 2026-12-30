@@ -31,9 +31,9 @@ test("VAT_INCLUDED=false stays false and quote includes exclusive VAT", async ()
   assert.equal(config.VAT_INCLUDED, false);
   const result = await quote();
   assert.equal(result.subtotal, 220);
-  assert.equal(result.shipping, 35);
-  assert.equal(result.tax, 45.9);
-  assert.equal(result.total, 300.9);
+  assert.equal(result.shipping, 0);
+  assert.equal(result.tax, 39.6);
+  assert.equal(result.total, 259.6);
   assert.equal(result.canCheckout, true);
 });
 test("inclusive VAT is disclosed without charging it twice", async () => {
@@ -41,16 +41,21 @@ test("inclusive VAT is disclosed without charging it twice", async () => {
   try {
     const result = await quote();
     assert.equal(result.taxIncluded, true);
-    assert.equal(result.total, 255);
-    assert.equal(result.tax, 38.9);
+    assert.equal(result.total, 220);
+    assert.equal(result.tax, 33.56);
   } finally { config.VAT_INCLUDED = false; }
 });
 test("quote converts both product prices and shipping once", async () => {
   const result = await quote([item], "USD");
   assert.equal(result.subtotal, 239.8);
-  assert.equal(result.shipping, 38.15);
-  assert.equal(result.tax, 50.03);
-  assert.equal(result.total, 327.98);
+  assert.equal(result.shipping, 0);
+  assert.equal(result.tax, 43.16);
+  assert.equal(result.total, 282.96);
+});
+test("the free delivery threshold follows the selected currency and the discounted subtotal", async () => {
+  const { calculateOrderPricing } = await import("../src/services/pricing-service.js");
+  assert.equal((await calculateOrderPricing(70.84, "USD")).shipping, 38.15);
+  assert.equal((await calculateOrderPricing(70.85, "USD")).shipping, 0);
 });
 test("missing products and invalid colors cannot check out", async () => {
   assert.equal((await quote([{ ...item, productId: "missing" }])).canCheckout, false);
@@ -79,9 +84,9 @@ test("unknown product links return 404", async () => {
 });
 test("guest order schema accepts checkout without an account token", async () => {
   const response = await app.inject({ method: "POST", url: "/api/orders", payload: {
-    currency: "EUR", expectedTotal: 300.9,
+    currency: "EUR", expectedTotal: 259.6,
     customer: { email: "guest@example.com", name: "Test Guest" },
-    shippingAddress: { line1: "1 Test Street", city: "Lagos", country: "Nigeria" },
+    shippingAddress: { line1: "1 Test Street", city: "Valletta", country: "Malta" },
     items: [item], marketingOptIn: false,
   } });
   assert.equal(response.statusCode, 503);

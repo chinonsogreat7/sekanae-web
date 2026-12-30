@@ -4,9 +4,10 @@ import { ok } from "../http.js";
 import { openApiSchemas } from "../openapi/schemas.js";
 import { calculateOrderPricing } from "../services/pricing-service.js";
 import { validateCart } from "../services/cart-service.js";
+import { acceptsDelivery } from "../../../packages/catalog/src/destinations.js";
 
 const cartValidationSchema = z.object({
-  country:z.string().min(2).max(80).optional(),
+  country: z.string().trim().min(2).max(80).refine(acceptsDelivery, "We currently deliver only to Malta.").optional(),
   promoCode: z.string().trim().min(1).max(40).optional(),
   currency: z.enum(["USD", "GBP", "EUR", "NGN", "AED"]).optional(),
   items: z

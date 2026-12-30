@@ -13,3 +13,12 @@ export function findDestination(country: string) {
   const value = country.trim().toLowerCase();
   return destinations.find(({ code, name }) => code.toLowerCase() === value || name.toLowerCase() === value);
 }
+
+// Saving a courier quote in Studio must never open a new market.
+export const deliveryDestinations = destinations.filter(({ code }) => code === "MT");
+export const maltaFreeDeliveryEUR = 65;
+
+export function acceptsDelivery(country: string) {
+  const destination = findDestination(country);
+  return !!destination && deliveryDestinations.includes(destination);
+}

@@ -233,7 +233,7 @@ export function Piece({
             <ShieldCheck size={18} /> Secure checkout
           </span>
           <span>
-            <PackageCheck size={18} /> International shipping
+            <PackageCheck size={18} /> Delivery in Malta
           </span>
           {product.details.dimensions && (
             <span>

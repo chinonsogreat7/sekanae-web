@@ -4,7 +4,7 @@ import { invalidateCatalog } from "../api/catalog-events";
 import { Insights } from "./Insights";
 import { useRef, useState } from "react";
 import type { AdminRequest } from "../../packages/admin/src/workflows";
-import { destinations } from "../../packages/catalog/src/destinations";
+import { acceptsDelivery, destinations, maltaFreeDeliveryEUR } from "../../packages/catalog/src/destinations";
 import "../components/commerce.css";
 type OperationsData = {
   waitlist: {
@@ -78,9 +78,7 @@ export function Operations({ request, onChange }: { request: AdminRequest; onCha
             </p>
             {!!missingRates.length && (
               <p>
-                {missingRates.map(d => d.name).join(", ")}{" "}
-                {missingRates.length === 1 ? "uses" : "use"} the €{Number(data.defaultFee).toFixed(2)} default
-                without a delivery estimate.{" "}
+                No saved rate for {missingRates.map(d => d.name).join(", ")}. Only Malta delivery is enabled.{" "}
                 <button
                   type="button"
                   aria-controls="delivery-rates"
@@ -322,8 +320,8 @@ export function Operations({ request, onChange }: { request: AdminRequest; onCha
             <details id="delivery-rates" ref={deliveryRates}>
               <summary>Delivery by country · {destinations.length - missingRates.length} of {destinations.length} set</summary>
               <p>
-                Enter the base fee in EUR and estimated business days. Unset destinations use the store
-                default of €{Number(data.defaultFee).toFixed(2)}. For free delivery, enter 0 and both estimates.
+                Only Malta is open for delivery. Orders from €{maltaFreeDeliveryEUR} after discounts ship free.
+                Saving international fees and transit times keeps those destinations disabled.
               </p>
               {destinations.map((d) => {
                 const rate = data.rates.find((r) => r.country === d.code);
@@ -356,8 +354,8 @@ export function Operations({ request, onChange }: { request: AdminRequest; onCha
                     }}
                   >
                     <strong>
-                      {d.name}
-                      <small> · {rate ? (Number(rate.amount) === 0 ? "Free delivery" : "Rate saved") : "Using default"}</small>
+                      {d.name} · {acceptsDelivery(d.code) ? "Enabled" : "Disabled"}
+                      <small> · {rate ? (Number(rate.amount) === 0 ? "Free delivery" : "Rate saved") : "No rate"}</small>
                     </strong>
                     <label>
                       Fee (€)
