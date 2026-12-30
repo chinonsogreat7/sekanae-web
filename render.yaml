@@ -78,10 +78,10 @@ services:
       - type: rewrite
         source: /shipping
         destination: /shipping/index.html
-      # Keep the canonical URL and query string. Serve the built product preview before the SPA.
+      # The only product shared before links used directory URLs. Keep unknown slugs on the SPA.
       - type: rewrite
-        source: /product/:slug
-        destination: /product/:slug/index.html
+        source: /product/gold-infinity-bracelet
+        destination: /product/gold-infinity-bracelet/index.html
       - type: rewrite
         source: /*
         destination: /index.html

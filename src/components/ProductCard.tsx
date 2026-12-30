@@ -1,3 +1,4 @@
+import { productPath } from "../../packages/catalog/src/product-search";
 import { Eye, Heart, ShoppingBag } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -16,7 +17,7 @@ export function ProductCard({ product, onQuickView }: ProductCardProps) {
   const { currency, exchangeRates, addToCart, toggleWishlist, isWishlisted } = useStore();
   const [choice, setSelectedColor] = useState("");
   const selectedColor = product.colors.includes(choice) ? choice : product.colors[0] ?? "Default";
-  const productUrl = `/product/${product.slug}` + (product.colors.length > 1 ? `?color=${encodeURIComponent(selectedColor)}` : "");
+  const productUrl = productPath(product.slug) + (product.colors.length > 1 ? `?color=${encodeURIComponent(selectedColor)}` : "");
 
   return (
     <article className="product-card">

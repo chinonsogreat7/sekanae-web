@@ -1,3 +1,4 @@
+import { productPath } from "../../packages/catalog/src/product-search";
 import {commerce} from "../api/commerce";
 import {ShoppingTools} from "../components/ShoppingTools";
 import { Piece } from "../components/Piece";
@@ -26,7 +27,7 @@ function readRecentlyViewedProductIds() {
 
 export function ProductPage() {
   const { slug } = useParams();
-  const { search, hash } = useLocation();
+  const { pathname, search, hash } = useLocation();
   const { currency, exchangeRates, addToCart, toggleWishlist, isWishlisted, wishlist } = useStore();
   const { products, error: catalogError, loading: catalogLoading } = useCatalog();
   const [apiProduct, setApiProduct] = useState<Product | null>(null);
@@ -112,14 +113,14 @@ export function ProductPage() {
 
   // A previous public URL resolves to the current product. Keep variant links
   // and anchors intact and replace history so Back cannot loop on the alias.
-  if (isCurrentProduct && apiProduct && apiProduct.slug !== slug) {
-    return <Navigate replace to={{ pathname: "/product/" + apiProduct.slug, search, hash }} />;
+  if (isCurrentProduct && apiProduct && pathname !== productPath(apiProduct.slug)) {
+    return <Navigate replace to={{ pathname: productPath(apiProduct.slug), search, hash }} />;
   }
 
   if (!product) {
     return (
       <div className="page section-pad">
-        <PageMeta noIndex={unavailable} title={unavailable ? "Product not found" : "Product details"} path={`/product/${slug ?? ""}`} description="Explore the SEKANAE collection." />
+        <PageMeta noIndex={unavailable} title={unavailable ? "Product not found" : "Product details"} path={productPath(slug ?? "")} description="Explore the SEKANAE collection." />
         <div className="empty-state">
           <h1>{unavailable ? "Product not found" : isLoadingProduct || !isCurrentProduct ? "Loading this piece…" : "This piece couldn’t be loaded"}</h1>
           <p role="status">{unavailable ? "This piece is no longer available." : isLoadingProduct || !isCurrentProduct ? "Just a moment." : "Please try again in a moment."}</p>
@@ -133,7 +134,7 @@ export function ProductPage() {
   return (
     <div className="page">
       <PageMeta
-        path={`/product/${product.slug}`}
+        path={productPath(product.slug)}
         product={product}
       />
       <nav className="breadcrumb" aria-label="Breadcrumb">

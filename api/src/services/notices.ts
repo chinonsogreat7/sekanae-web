@@ -1,3 +1,4 @@
+import { productPath } from "../../../packages/catalog/src/product-search.js";
 import type { PoolClient } from "pg";
 import { config } from "../config.js";
 import { getPool } from "../db/pool.js";
@@ -66,8 +67,7 @@ export async function deliverNotices() {
       "You asked us to let you know. Explore the collection at " +
         config.WEB_ORIGIN +
         (row.slug
-          ? "/product/" +
-            encodeURIComponent(row.slug) +
+          ? productPath(row.slug) +
             (row.color ? "?color=" + encodeURIComponent(row.color) : "")
           : row.collection
             ? "/shop?collection=" + encodeURIComponent(row.collection)

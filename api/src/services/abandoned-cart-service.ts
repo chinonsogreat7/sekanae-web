@@ -1,3 +1,4 @@
+import { productPath } from "../../../packages/catalog/src/product-search.js";
 import { config } from "../config.js";
 import {
   getOrCreateCartReminderSuppressionToken,
@@ -33,7 +34,7 @@ function buildReminderEmail(
     unsubscribeUrl: `${config.API_PUBLIC_URL}/api/cart/reminders/unsubscribe?token=${encodeURIComponent(unsubscribeToken)}`,
     items: cart.items.flatMap(item => {
       const product = products.get(item.productId);
-      return product ? [{ ...item, name: product.name, image: product.image, href: `${config.WEB_ORIGIN}/product/${encodeURIComponent(product.slug)}`, lineTotal: convertFromBaseCurrency(product.price, cart.currency, exchangeRates) * item.quantity }] : [];
+      return product ? [{ ...item, name: product.name, image: product.image, href: config.WEB_ORIGIN + productPath(product.slug), lineTotal: convertFromBaseCurrency(product.price, cart.currency, exchangeRates) * item.quantity }] : [];
     }),
   });
 }

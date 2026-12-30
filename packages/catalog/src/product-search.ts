@@ -6,3 +6,8 @@ export function slugify(value: string) {
     .replace(/[^a-z0-9]+/g, "-").replace(/^-/, "")
     .slice(0, searchLimits.slug).replace(/-$/, "");
 }
+
+// The trailing slash resolves directly to the generated index.html on Render.
+export function productPath(slug: string) {
+  return "/product/" + encodeURIComponent(slug) + "/";
+}

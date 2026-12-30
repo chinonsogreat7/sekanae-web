@@ -1,4 +1,4 @@
-import { searchLimits, slugify } from "../../packages/catalog/src/product-search";
+import { productPath, searchLimits, slugify } from "../../packages/catalog/src/product-search";
 import type { Product } from "../data/catalog";
 import { metadata, productMetadata } from "../utils/metadata";
 import type { ProductDraft } from "./product-draft";
@@ -15,7 +15,7 @@ export function ProductSearchFields({ draft, product, saved, urlError, onChange 
   const suggestion = slugify(draft.name);
   const preview = productMetadata(product);
   const changed = saved && saved.slug !== product.slug;
-  const fallbackTitle = product.name ? metadata("/product/" + product.slug, product.name).title : "Product name | SEKANAE";
+  const fallbackTitle = product.name ? metadata(productPath(product.slug), product.name).title : "Product name | SEKANAE";
 
   return (
     <section className="admin-form-section product-search-fields" aria-labelledby="product-search-heading">
@@ -55,14 +55,14 @@ export function ProductSearchFields({ draft, product, saved, urlError, onChange 
           </div>
           <small id="product-url-help" className={urlError ? "admin-inline-error" : undefined} aria-live="polite">
             {urlError || (changed
-              ? "Changing /product/" + saved.slug + ". Previously published links will lead to the new URL when the product is live."
+              ? "Changing " + productPath(saved.slug) + ". Previously published links will lead to the new URL when the product is live."
               : "Use lowercase letters, numbers and hyphens. Changing a product name keeps its saved URL.")}
           </small>
           {saved && draft.slug !== saved.slug && <button type="button" className="admin-secondary-action" onClick={() => onChange({ slug: saved.slug })}>Restore saved URL</button>}
         </div>
         {saved?.previousSlugs?.length ? <details>
           <summary>Previous public URLs ({saved.previousSlugs.length})</summary>
-          <ul>{saved.previousSlugs.map(slug => <li key={slug}>/product/{slug}</li>)}</ul>
+          <ul>{saved.previousSlugs.map(slug => <li key={slug}>{productPath(slug)}</li>)}</ul>
         </details> : null}
       </div>
     </section>

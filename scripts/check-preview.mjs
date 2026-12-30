@@ -1,9 +1,13 @@
-// Request both paths directly, without a browser. The SPA can hide broken link previews.
+import { legacyProductPaths } from "./product-routes.mjs";
+
+// Request the canonical path and any original link directly, without a browser. The SPA can hide broken link previews.
 export async function checkPreview(web, product, probe) {
   if (typeof product.slug !== "string" || !/^[a-z0-9][a-z0-9_-]*$/i.test(product.slug))
     throw Error("Unexpected product URL");
-  const url = web + "/product/" + product.slug;
-  for (const path of [url, url + "/"]) {
+  const slugPath = "/product/" + product.slug;
+  const url = web + slugPath + "/";
+  const paths = legacyProductPaths.has(slugPath) ? [url, web + slugPath] : [url];
+  for (const path of paths) {
     const response = await probe(path);
     const html = await response.text();
     const json = html.match(/<script id="product-schema" type="application\/ld\+json">([^<]+)<\/script>/)?.[1];

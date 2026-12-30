@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { isOnHold, publicationGaps, publicationHold } from "../../packages/admin/src/readiness";
 import { DraftPhotos } from "./DraftPhotos";
 import { ProductSearchFields } from "./ProductSearchFields";
-import { searchLimits } from "../../packages/catalog/src/product-search";
+import { productPath, searchLimits } from "../../packages/catalog/src/product-search";
 import { ProductReadiness } from "./ProductReadiness";
 import { PreviewPiece } from "../components/Piece";
 import { commerce } from "../api/commerce";
@@ -2446,7 +2446,7 @@ function Studio({reset}: {reset:()=>void}) {
         <form id="studio-product" className="admin-product-form admin-product-form-standalone" onSubmit={saveProduct}>
           <div className="admin-generated-summary">
             <span><strong>Product ID</strong>{previewProduct.id || "Generated after product name"}</span>
-            <span><strong>Product URL</strong>{previewProduct.slug ? "/product/" + previewProduct.slug : "Generated after product name"}</span>
+            <span><strong>Product URL</strong>{previewProduct.slug ? productPath(previewProduct.slug) : "Generated after product name"}</span>
           </div>
 
           <section className="admin-form-section">
