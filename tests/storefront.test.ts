@@ -3,6 +3,7 @@ import { ProductReadiness } from "../src/admin/ProductReadiness";
 import { createProductDraft, draftToProduct, productUrlError } from "../src/admin/product-draft";
 import { resolveWishlist, wishlistLink } from "../src/utils/wishlist-link";
 import { recommendPieces } from "../src/utils/pairings";
+import { collectionProducts, isGift } from "../src/utils/storefront-collections";
 import { giftDetails } from "../src/utils/gift-details";
 import { economics, stockCsv } from "../src/admin/stock-report";
 
@@ -22,6 +23,52 @@ import { TrustBrowserField } from "../src/admin/SecurityPanel";
 import { RecoveryCodesDialog } from "../src/admin/RecoveryCodesDialog";
 import { CheckoutEvidencePanel } from "../src/admin/CheckoutEvidencePanel";
 import { AdminGlobalSearch } from "../src/admin/AdminGlobalSearch";
+
+const bracelet = {
+  ...products[0], category: "Bracelets", collection: "Bracelets", occasion: ["Everyday", "Gifting"],
+  tags: [], isNew: false, status: "published" as const,
+};
+
+test("Gifting accepts legacy gifts and Studio labels but not partial words", () => {
+  assert.ok(isGift(bracelet));
+  const plain = { ...bracelet, occasion: [] };
+  assert.ok(isGift({ ...plain, category: "Gift Shop" }));
+  assert.ok(isGift({ ...plain, occasion: ["Gift"] }));
+  assert.ok(isGift({ ...plain, tags: [" GIFTING "] }));
+  assert.ok(isGift({ ...plain, tags: ["Gift"] }));
+  assert.equal(isGift({ ...plain, tags: ["Gift wrapping"] }), false);
+});
+
+test("Everyday Pieces includes direct assignments, occasions and tags without changing other collections", () => {
+  const direct = { ...bracelet, id: "direct", collection: "Everyday Pieces", occasion: [] };
+  const tagged = { ...bracelet, id: "tagged", occasion: [], tags: [" everyday "] };
+  const evening = { ...bracelet, id: "evening", occasion: ["Evening"] };
+  const catalog = [direct, bracelet, tagged, evening, { ...bracelet, status: "draft" as const }];
+  assert.deepEqual(collectionProducts(catalog, "Everyday Pieces"), [direct, bracelet, tagged]);
+  assert.deepEqual(collectionProducts(catalog, "Bracelets"), [bracelet, tagged, evening]);
+  assert.deepEqual(collectionProducts(catalog, "Everyday"), []);
+});
+
+test("New Arrivals falls back to the five newest public pieces without marking products new", () => {
+  const catalog = Array.from({ length: 7 }, (_, i) => ({ ...bracelet, id: String(i) }));
+  const draft = { ...bracelet, status: "draft" as const, isNew: true };
+  assert.deepEqual(collectionProducts([draft], "New Arrivals"), []);
+  assert.deepEqual(collectionProducts([bracelet], "New Arrivals"), [bracelet]);
+  assert.deepEqual(collectionProducts([...catalog, draft], "New Arrivals").map(p => p.id), ["6", "5", "4", "3", "2"]);
+  assert.deepEqual(collectionProducts(catalog, null, true).map(p => p.id), ["6", "5", "4", "3", "2", "1", "0"]);
+  assert.deepEqual(catalog.map(p => p.id), ["0", "1", "2", "3", "4", "5", "6"]);
+  assert.ok(catalog.every(p => !p.isNew));
+});
+
+test("curated arrivals take precedence across the catalog, including published sold-out pieces", () => {
+  const flagged = { ...bracelet, id: "flag", isNew: true };
+  const tagged = { ...bracelet, id: "tag", tags: ["New arrival"] };
+  const direct = { ...bracelet, id: "direct", collection: "New Arrivals", stock: 0 };
+  const catalog = [flagged, tagged, direct, bracelet];
+  assert.deepEqual(collectionProducts(catalog, "New Arrivals"), [direct, tagged, flagged]);
+  assert.deepEqual(collectionProducts(catalog, null, true), [direct, tagged, flagged, bracelet]);
+  assert.deepEqual(collectionProducts(catalog, null), catalog);
+});
 
 test("Studio suggests readable URLs, preserves custom paths and rejects reserved links", () => {
   const draft = { ...createProductDraft(), name: "  Éclat & Or  " };

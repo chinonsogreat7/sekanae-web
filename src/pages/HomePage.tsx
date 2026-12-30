@@ -9,12 +9,15 @@ import { useCatalog } from "../context/CatalogContext";
 import { journalPosts } from "../data/editorial";
 import { CatalogFeedback } from "../components/CatalogFeedback";
 import { ProductImage } from "../components/ProductImage";
+import { arrivalsPreviewSize, arrivalsTitle, collectionProducts } from "../utils/storefront-collections";
+
+const arrivalsPath = `/shop?collection=${encodeURIComponent(arrivalsTitle)}`;
 
 export function HomePage() {
   const { collections } = useCollections();
   const { products, error, loading, retry } = useCatalog();
   const featuredProduct = products.find((product) => product.category === "Jewelry") ?? products[0];
-  const newArrivals = [...products].sort((a, b) => Number(Boolean(b.isNew)) - Number(Boolean(a.isNew))).slice(0, 5);
+  const newArrivals = collectionProducts(products, arrivalsTitle).slice(0, arrivalsPreviewSize);
   const categories = ["Jewelry", "Handbags", "Scarves", "Travel Accessories", "Leather Goods"]
     .map((title) => ({ title, product: products.find((product) => product.category === title) }))
     .filter(({ product }) => Boolean(product));
@@ -31,7 +34,7 @@ export function HomePage() {
             style.
           </p>
           <div className="hero-actions">
-            <Link to="/shop?sort=new" className="primary-button">
+            <Link to={arrivalsPath} className="primary-button">
               Shop New Arrivals
             </Link>
             <Link to="/collections" className="secondary-button">
@@ -63,9 +66,9 @@ export function HomePage() {
 
       <section className="section-pad product-band">
         <SectionHeading
-          title="New Arrivals"
+          title={arrivalsTitle}
         >
-          <Link to="/shop?sort=new" className="text-link">
+          <Link to={arrivalsPath} className="text-link">
             View all <ArrowRight size={16} />
           </Link>
         </SectionHeading>
