@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireAdmin } from "../auth/admin.js";
 import { config } from "../config.js";
 import { ok } from "../http.js";
+import { validHeroVideo } from "../../../packages/catalog/src/hero.js";
 
 const maxImageUploadBytes = 8 * 1024 * 1024;
 
@@ -31,7 +32,7 @@ function signCloudinaryParams(params: Record<string, string | number>) {
 
 function assertCloudinaryConfig() {
   if (!config.CLOUDINARY_CLOUD_NAME || !config.CLOUDINARY_API_KEY || !config.CLOUDINARY_API_SECRET) {
-    throw Object.assign(new Error("Set Cloudinary environment variables before uploading images."), { statusCode: 503 });
+    throw Object.assign(new Error("Set Cloudinary environment variables before uploading media."), { statusCode: 503 });
   }
 }
 
@@ -50,27 +51,29 @@ function decodeBase64Image(data: string) {
   return buffer;
 }
 
-async function uploadImageToCloudinary(input: {
+export async function uploadToCloudinary(input: {
   fileName: string;
   contentType: string;
   buffer: Buffer;
-}) {
+}, kind: "image" | "video" = "image") {
   assertCloudinaryConfig();
 
   const timestamp = Math.floor(Date.now() / 1000);
   const folder = config.CLOUDINARY_UPLOAD_FOLDER;
-  const signature = signCloudinaryParams({ folder, timestamp });
+  const params: Record<string, string | number> = { folder, timestamp };
+  if (kind === "video") params.allowed_formats = "mp4";
+  const signature = signCloudinaryParams(params);
   const body = new FormData();
 
   body.append("file", new Blob([input.buffer], { type: input.contentType }), input.fileName);
   body.append("api_key", config.CLOUDINARY_API_KEY ?? "");
-  body.append("timestamp", String(timestamp));
-  body.append("folder", folder);
+  for (const [key, value] of Object.entries(params)) body.append(key, String(value));
   body.append("signature", signature);
 
-  const response = await fetch(`https://api.cloudinary.com/v1_1/${config.CLOUDINARY_CLOUD_NAME}/image/upload`, {
+  const response = await fetch(`https://api.cloudinary.com/v1_1/${config.CLOUDINARY_CLOUD_NAME}/${kind}/upload`, {
     method: "POST",
     body,
+    signal: kind === "video" ? AbortSignal.timeout(90000) : undefined,
   });
   const payload = await response.json() as {
     secure_url?: string;
@@ -78,6 +81,8 @@ async function uploadImageToCloudinary(input: {
     width?: number;
     height?: number;
     format?: string;
+    duration?: number;
+    resource_type?: string;
     bytes?: number;
     error?: {
       message?: string;
@@ -85,7 +90,11 @@ async function uploadImageToCloudinary(input: {
   };
 
   if (!response.ok || !payload.secure_url) {
-    throw Object.assign(new Error(payload.error?.message ?? "Image upload failed."), { statusCode: response.status >= 400 ? response.status : 502 });
+    throw Object.assign(new Error(payload.error?.message ?? "Media upload failed."), { statusCode: response.status >= 400 ? response.status : 502 });
+  }
+  if (kind === "video" && (payload.resource_type !== "video" || payload.format !== "mp4" ||
+      !validHeroVideo(payload.width ?? 0, payload.height ?? 0, payload.duration ?? 0))) {
+    throw Object.assign(new Error("Choose an MP4 with a video track, up to 30 seconds long."), { statusCode: 400 });
   }
 
   return {
@@ -121,7 +130,7 @@ export async function registerAdminMediaRoutes(app: FastifyInstance) {
   }, async (request) => {
     const input = mediaUploadSchema.parse(request.body);
     const buffer = decodeBase64Image(input.data);
-    const upload = await uploadImageToCloudinary({
+    const upload = await uploadToCloudinary({
       fileName: input.fileName,
       contentType: input.contentType,
       buffer,

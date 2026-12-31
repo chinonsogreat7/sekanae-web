@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import { defaultHero, featuredProduct } from "../../packages/catalog/src/hero";
 import { LaunchPage } from "../components/LaunchPage";
 import { ArrowRight, MoveRight } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -10,13 +12,27 @@ import { journalPosts } from "../data/editorial";
 import { CatalogFeedback } from "../components/CatalogFeedback";
 import { ProductImage } from "../components/ProductImage";
 import { arrivalsPreviewSize, arrivalsTitle, collectionProducts } from "../utils/storefront-collections";
+import { HomeHero } from "../components/HomeHero";
+import { getHero } from "../api/client";
 
 const arrivalsPath = `/shop?collection=${encodeURIComponent(arrivalsTitle)}`;
 
 export function HomePage() {
+  const [hero, setHero] = useState(defaultHero);
+  useEffect(() => {
+    let generation = 0;
+    const refresh = () => {
+      const request = ++generation;
+      void getHero().then(value => { if (request === generation && value) setHero(value); }).catch(() => {
+        // The existing product photo and links remain usable if the banner service is unavailable.
+      });
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => { generation++; window.removeEventListener("focus", refresh); };
+  }, []);
   const { collections } = useCollections();
   const { products, error, loading, retry } = useCatalog();
-  const featuredProduct = products.find((product) => product.category === "Jewelry") ?? products[0];
   const newArrivals = collectionProducts(products, arrivalsTitle).slice(0, arrivalsPreviewSize);
   const categories = ["Jewelry", "Handbags", "Scarves", "Travel Accessories", "Leather Goods"]
     .map((title) => ({ title, product: products.find((product) => product.category === title) }))
@@ -26,32 +42,7 @@ export function HomePage() {
   return (
     <div className="page boutique-home">
       <PageMeta path="/" />
-      <section className={`hero-section${featuredProduct ? "" : " hero-text-only"}`}>
-        <div className="hero-copy">
-          <h1>Luxury Accessories for Women of the World</h1>
-          <p>
-            Timeless pieces crafted for elegance, movement, and modern international
-            style.
-          </p>
-          <div className="hero-actions">
-            <Link to={arrivalsPath} className="primary-button">
-              Shop New Arrivals
-            </Link>
-            <Link to="/collections" className="secondary-button">
-              Explore the Collection
-            </Link>
-          </div>
-        </div>
-        {featuredProduct && <div className="hero-media" aria-label="SEKANAE luxury accessories editorial">
-          <ProductImage
-            images={featuredProduct.images} imageAlt={featuredProduct.imageAlt}
-            alt={featuredProduct.name}
-            decoding="async"
-            fetchPriority="high"
-            sizes="(max-width: 820px) 100vw, 54vw"
-          />
-        </div>}
-      </section>
+      <HomeHero hero={hero} product={featuredProduct(products)} />
 
       {categories.length > 0 && <section className="section-pad" aria-label="Shop by category">
         <div className="category-grid boutique-category-grid">

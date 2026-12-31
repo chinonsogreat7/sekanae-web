@@ -23,6 +23,50 @@ import { TrustBrowserField } from "../src/admin/SecurityPanel";
 import { RecoveryCodesDialog } from "../src/admin/RecoveryCodesDialog";
 import { CheckoutEvidencePanel } from "../src/admin/CheckoutEvidencePanel";
 import { AdminGlobalSearch } from "../src/admin/AdminGlobalSearch";
+import { defaultHero, featuredProduct, heroVideo, isHero, validHeroVideo } from "../packages/catalog/src/hero";
+
+test("the original hero stays image-only until an appropriate video is selected", () => {
+  assert.equal(defaultHero.image, "");
+  assert.equal(heroVideo(defaultHero, false), "");
+  assert.equal(heroVideo(defaultHero, true), "");
+  assert.equal(defaultHero.primaryPath, "/shop?collection=New%20Arrivals");
+  const desktop = { ...defaultHero, desktopVideo: "landscape.mp4" };
+  assert.equal(heroVideo(desktop, true), "landscape.mp4");
+  const both = { ...desktop, mobileVideo: "portrait.mp4" };
+  assert.equal(heroVideo(both, true), "portrait.mp4");
+  assert.equal(heroVideo(both, false), "landscape.mp4");
+  assert.equal(heroVideo({ ...defaultHero, mobileVideo: "portrait.mp4" }, false), "");
+});
+
+test("malformed banners cannot replace the storefront fallback", () => {
+  const image = "https://res.cloudinary.com/fixture/image/upload/v1/banner.jpg";
+  assert.ok(isHero(defaultHero));
+  assert.ok(isHero({ ...defaultHero, image, imageAlt: "A bracelet on silk" }));
+  for (const invalid of [null, [], { title: "Partial" }, { ...defaultHero, title: " " },
+    { ...defaultHero, primaryLabel: 123 }, { ...defaultHero, secondaryPath: "toString" },
+    { ...defaultHero, primaryPath: "//other.example" }, { ...defaultHero, image },
+    { ...defaultHero, desktopVideo: "https://res.cloudinary.com.example/clip.mp4" }]) {
+    assert.equal(isHero(invalid), false);
+  }
+});
+
+test("the fallback photo comes from a published piece with an image", () => {
+  const first = { ...products[0], category: "Bracelets" };
+  const second = { ...products[1], category: "Jewelry" };
+  const draft = { ...second, status: "draft" as const };
+  const noPhoto = { ...second, images: [] };
+  assert.equal(featuredProduct([draft, noPhoto]), undefined);
+  assert.equal(featuredProduct([draft, noPhoto, first]), first);
+  assert.equal(featuredProduct([first, second]), second);
+});
+
+test("Studio and the API enforce the same video track and duration limits", () => {
+  assert.ok(validHeroVideo(1920, 1080, 30));
+  assert.ok(validHeroVideo(1080, 1920, 8.5));
+  for (const duration of [0, -1, 30.01, Infinity, NaN]) assert.equal(validHeroVideo(1920, 1080, duration), false);
+  assert.equal(validHeroVideo(0, 0, 10), false);
+  assert.equal(validHeroVideo(1080, -1, 10), false);
+});
 
 const bracelet = {
   ...products[0], category: "Bracelets", collection: "Bracelets", occasion: ["Everyday", "Gifting"],

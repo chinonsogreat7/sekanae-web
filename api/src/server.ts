@@ -27,6 +27,7 @@ import { registerCartReminderRoutes } from "./routes/cart-reminders.js";
 import { registerCartRoutes } from "./routes/cart.js";
 import {registerCommerce} from "./routes/commerce.js";
 import { registerCatalogRoutes } from "./routes/catalog.js";
+import { registerHeroRoutes } from "./routes/homepage-hero.js";
 import { registerConciergeRoutes } from "./routes/concierge.js";
 import { registerCustomerAuthRoutes } from "./routes/customer-auth.js";
 import { registerCustomerCartRoutes } from "./routes/customer-cart.js";
@@ -157,6 +158,7 @@ export async function buildServer(latestStorefront?: () => StorefrontResult | un
 
   await app.register(registerCommerce,{prefix:"/api"});
   await app.register(registerCatalogRoutes, { prefix: "/api" });
+  await app.register(registerHeroRoutes, { prefix: "/api" });
   await app.register(registerCartRoutes, { prefix: "/api" });
   await app.register(registerOrderRoutes, { prefix: "/api" });
   await app.register(registerNewsletterRoutes, { prefix: "/api" });
