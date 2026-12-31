@@ -58,6 +58,19 @@ Before rollout, use a disposable staging account to test enrollment, sign-out an
 - Open **Customers** and rebookmark profiles using their new IDs. Old email-based profile links are retired. Dashboard revenue and customer spend now return objects keyed by currency in major units. Check two currencies on a single customer.
 - Open **Awaiting a reply**. Check the oldest request first. **Open email draft** opens the mail client with the address and subject. Send from the mail client and save the reply status separately. Private notes stay in Studio.
 
+## Manage the homepage banner
+
+The owner can open **Content → Homepage banner → Edit banner**. Until a banner is published, shoppers see the original headline, shopping links and featured product photo. An empty store continues to show the launch page.
+
+1. Choose a landscape MP4 for desktop and optionally a portrait MP4 for phones. A short, silent H.264 loop of 8–15 seconds works well. Each file can be up to 20 MB and 30 seconds. Phones use the desktop clip if the portrait slot is empty.
+2. Keep the featured product image or upload a JPG, PNG or WebP up to 8 MB and describe it. The image stays visible if video playback fails. Visitors who prefer reduced motion or data saving can start playback manually.
+3. Edit the headline, supporting text and shopping links. Leave the second button label empty to hide it. Check both preview sizes and press Play to review each clip.
+4. **Save draft** stores the edit in Studio. **Publish banner** asks for confirmation and updates the homepage without changing product visibility. **Restore original banner** loads the defaults into the editor for review before publishing.
+
+Uploads go to Cloudinary immediately. The public banner API excludes drafts, but anyone with a media URL can access its file. Removing a file from the banner leaves the hosted asset intact.
+
+For release, match the storefront's enforced Content-Security-Policy to the appropriate Render YAML, including `media-src 'self' blob: https://res.cloudinary.com`. On sites managed manually, update the header in Render as part of rollout. Check that a draft video plays in both Studio previews before publishing it. The banner uses the existing Cloudinary configuration and the `homepage_hero` key in `store_settings`.
+
 ## Automated checks
 
 Run `npm run lint`, `npm run typecheck`, `npm run api:build`, `npm run build`, `npm run smoke` and `npm run test:storefront`. With lifecycle hooks disabled, run `node scripts/prepare-static-routes.mjs` after building. Follow the [commerce workflow](../.github/workflows/commerce.yml) for `npm test` using all eight isolated database copies, including `STUDIO_TEST_DATABASE_URL`. These tests modify fixtures. Keep live databases, email services and Stripe credentials out of the test environment. The refund tests simulate provider responses. Verify the actual webhook and dashboard integration separately in Stripe test mode.

@@ -1,3 +1,4 @@
+import { isHero } from "../../packages/catalog/src/hero";
 import { type Collection, type Product } from "../data/catalog";
 import { getApiBaseUrl } from "./config";
 
@@ -72,6 +73,10 @@ const catalog = sharedRead(async () => {
 });
 
 const collections = sharedRead(() => readApi<Collection[]>("/api/collections"));
+export async function getHero() {
+  const hero = await readApi<unknown>("/api/homepage-hero");
+  return isHero(hero) ? hero : null;
+}
 export const getCatalog = catalog.get;
 export const getProducts = async () => (await getCatalog()).products;
 export const getCollections = collections.get;

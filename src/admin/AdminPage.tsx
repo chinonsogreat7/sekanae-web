@@ -21,6 +21,7 @@ import { listenForSignOut, notifySignOut, sessionFetch } from "../api/session";
 import { ArchivedCatalogPanel } from "./ArchivedCatalogPanel";
 import { AdminGlobalSearch } from "./AdminGlobalSearch";
 import { EmailDeliveryPanel } from "./EmailDeliveryPanel";
+import { HeroEditor } from "./HeroEditor";
 import { OrderFiltersPanel } from "./OrderFiltersPanel";
 import { emptyOrderFilters, lowStockThreshold, productSkuSchema, type OrderFilters } from "../../packages/admin/src/workflows";
 import { BulkProductImportPanel } from "./BulkProductImportPanel";
@@ -569,7 +570,9 @@ function Studio({reset}: {reset:()=>void}) {
   const [savedDraft, setSavedDraft] = useState(() => JSON.stringify(createProductDraft()));
   const editing = routePath === "products/new" || routePath.endsWith("/edit");
   const dirtyProduct = editing && JSON.stringify(productDraft) !== savedDraft;
-  useDraftGuard(dirtyProduct && isAuthenticated && canView(role,"products"));
+  const [dirtyHero, setDirtyHero] = useState(false);
+  useDraftGuard(isAuthenticated && ((dirtyProduct && canView(role, "products")) ||
+    (dirtyHero && routePath === "content" && canView(role, "content"))));
   const [productMessage, setProductMessage] = useState<string | null>(null);
   const [isSavingProduct, setIsSavingProduct] = useState(false);
   const [isUploadingImages, setIsUploadingImages] = useState(false);
@@ -3480,6 +3483,7 @@ function Studio({reset}: {reset:()=>void}) {
 
     return (
       <section className="admin-grid admin-grid-wide">
+        <HeroEditor request={readAdmin} uploadImages={uploadAdminImages} onDirty={setDirtyHero} />
         <article className="admin-panel admin-panel-wide">
           <div className="panel-heading">
             <div>

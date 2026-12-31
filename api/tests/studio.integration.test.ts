@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type Stripe from "stripe";
 import { verifyEmailDelivery } from "./helpers/email-delivery.js";
+import { verifyHero } from "./helpers/homepage-hero.js";
 
 const database = process.env.STUDIO_TEST_DATABASE_URL;
 test("Studio operations", { skip: !database }, async (t) => {
@@ -46,6 +47,9 @@ test("Studio operations", { skip: !database }, async (t) => {
         ],
       );
     }
+    await t.test("only published hero revisions reach shoppers, with validated uploads and conflict detection", async () => {
+      await verifyHero(app, pool, headers);
+    });
     await t.test("Resend reports signed outcomes once, even before local acceptance", async () => {
       await verifyEmailDelivery(app, pool, ids[0], headers);
     });
@@ -306,6 +310,9 @@ test("Studio operations", { skip: !database }, async (t) => {
       assert.equal((await request("orders/" + ids[1] + "/sync-stripe", fulfillment, "POST")).statusCode, 403);
       await request("team/" + person.id, admin, "PATCH", { action: "role", role: "catalog" });
       const catalog = await sessionFor(staff);
+      assert.equal((await request("content/hero", catalog)).statusCode, 403);
+      assert.equal((await request("content/hero", catalog, "POST", {})).statusCode, 403);
+      assert.equal((await request("content/hero/video", catalog, "POST", {})).statusCode, 403);
       assert.equal((await request("products", catalog)).statusCode, 200);
       assert.equal((await request("orders", catalog)).statusCode, 403);
       assert.equal((await request("saved-work?kind=order_view", catalog)).statusCode, 403);
