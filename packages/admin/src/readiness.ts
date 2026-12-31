@@ -41,7 +41,6 @@ export function publicationGaps(
     Occasion: populated(product.occasion),
     Description: product.description.trim(),
     "Material details": details.materials.trim(),
-    Dimensions: details.dimensions.trim(),
     Care: details.care.trim(),
     Shipping: details.shipping.trim(),
   };

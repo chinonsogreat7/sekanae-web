@@ -111,7 +111,7 @@ export function ShoppingTools({
                   </h3>
                   <p>{formatMoney(p.price, currency, exchangeRates)}</p>
                   <p>{p.material}</p>
-                  <p>{p.details.dimensions}</p>
+                  {p.details.dimensions.trim() && <p>{p.details.dimensions}</p>}
                   <p>{p.colors.join(", ")}</p>
                   <p>{p.stock ? "Available" : "Sold out"}</p>
                 </article>

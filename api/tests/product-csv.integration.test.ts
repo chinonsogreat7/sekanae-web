@@ -69,7 +69,7 @@ test("Studio SKU survives draft edits and archiving, and cannot be reused concur
     assert.equal(after.stock,2);
     const held = await save({
       ...after, tags: ["Publication hold"], material: "Steel", colors: ["Gold"], occasion: ["Evening"],
-      details: { materials: "Steel", dimensions: "18 cm", care: "Keep dry", shipping: "Standard" },
+      details: { materials: "Steel", dimensions: "", care: "Keep dry", shipping: "Standard" },
     });
     assert.equal(held.statusCode, 200, held.body);
     const blocked = await save({ ...held.json().data, status: "published" });
@@ -77,7 +77,24 @@ test("Studio SKU survives draft edits and archiving, and cannot be reused concur
     assert.deepEqual((await current()).tags, ["Publication hold"]);
     assert.equal((await current()).stock, 2);
     assert.equal((await app.inject({url:"/api/products/"+after.slug})).statusCode,404);
-    const cleared = await save({...held.json().data,sku:""});
+    const eligible = { ...held.json().data, tags: [], status: "published" };
+    for (const missing of [{ material: "" }, { images: [] }, { colors: [] },
+      { details: { ...eligible.details, materials: "" } }, { details: { ...eligible.details, care: "" } }]) {
+      assert.equal((await save({ ...eligible, ...missing })).statusCode, 400);
+    }
+    assert.equal((await current()).status, "draft");
+    const published = await save(eligible);
+    assert.equal(published.statusCode, 200, published.body);
+    const live = (await app.inject({url:"/api/products/"+after.slug})).json().data;
+    assert.equal(live.id, after.id);
+    assert.equal(live.details.dimensions, "");
+    assert.equal(live.stock, after.stock);
+    assert.equal(live.price, after.price);
+    assert.deepEqual(live.images, after.images);
+    const measured = await save({ ...published.json().data, details: { ...eligible.details, dimensions: "18 cm" } });
+    assert.equal(measured.statusCode, 200, measured.body);
+    assert.equal((await current()).details.dimensions, "18 cm");
+    const cleared = await save({...measured.json().data,sku:""});
     assert.equal(cleared.statusCode,200,cleared.body);
     assert.equal(cleared.json().data.sku,undefined);
     assert.equal((await getPool().query("select sku from products where id=$1",[other.id])).rows[0].sku,sku);
