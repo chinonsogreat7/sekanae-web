@@ -21,7 +21,7 @@ function JewelleryGuide({ product }: { product: Product }) {
       </p>
       <p>
         <strong>Necklaces &amp; bracelets</strong> · Lay a favourite piece flat and measure from clasp to end.
-        Use string to try the listed length before ordering.
+        If a length is listed, try it with string before ordering.
       </p>
       <p>
         <strong>Earrings</strong> · Check the drop from the piercing and the width against a pair you already
@@ -235,7 +235,7 @@ export function Piece({
           <span>
             <PackageCheck size={18} /> Delivery in Malta
           </span>
-          {product.details.dimensions && (
+          {product.details.dimensions.trim() && (
             <span>
               <Ruler size={18} /> Dimensions included
             </span>
@@ -247,10 +247,12 @@ export function Piece({
             <summary>Materials</summary>
             <p>{product.details.materials}</p>
           </details>
-          <details>
-            <summary>Dimensions</summary>
-            <p>{product.details.dimensions}</p>
-          </details>
+          {product.details.dimensions.trim() && (
+            <details>
+              <summary>Dimensions</summary>
+              <p>{product.details.dimensions}</p>
+            </details>
+          )}
           <details>
             <summary>Care</summary>
             <p>{product.details.care}</p>

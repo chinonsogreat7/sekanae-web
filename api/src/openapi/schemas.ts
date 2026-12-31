@@ -55,7 +55,7 @@ const productSchema = {
       required: ["materials", "dimensions", "care", "shipping"],
       properties: {
         materials: { type: "string" },
-        dimensions: { type: "string" },
+        dimensions: { type: "string", description: "Optional measurements. Use an empty string when unknown." },
         care: { type: "string" },
         shipping: { type: "string" },
       },

@@ -24,7 +24,7 @@ export const productBodySchema = z.object({
   description: z.string().min(1),
   details: z.object({
     materials: z.string().min(1),
-    dimensions: z.string().min(1),
+    dimensions: z.string().trim(),
     care: z.string().min(1),
     shipping: z.string().min(1),
   }),

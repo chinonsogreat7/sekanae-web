@@ -2414,7 +2414,7 @@ function Studio({reset}: {reset:()=>void}) {
           <p>{selectedProduct.description}</p>
           <dl>
             <div><dt>Materials</dt><dd>{selectedProduct.details.materials}</dd></div>
-            <div><dt>Dimensions</dt><dd>{selectedProduct.details.dimensions}</dd></div>
+            <div><dt>Dimensions</dt><dd>{selectedProduct.details.dimensions.trim() || "Not provided"}</dd></div>
             <div><dt>Care</dt><dd>{selectedProduct.details.care}</dd></div>
             <div><dt>Shipping</dt><dd>{selectedProduct.details.shipping}</dd></div>
           </dl>
@@ -2712,8 +2712,8 @@ function Studio({reset}: {reset:()=>void}) {
                 <textarea value={productDraft.detailsMaterials} onChange={(event) => setProductDraft((current) => ({ ...current, detailsMaterials: event.target.value }))} required={publishing} />
               </label>
               <label>
-                Dimensions
-                <textarea value={productDraft.detailsDimensions} onChange={(event) => setProductDraft((current) => ({ ...current, detailsDimensions: event.target.value }))} required={publishing} />
+                Dimensions (optional)
+                <textarea value={productDraft.detailsDimensions} onChange={(event) => setProductDraft((current) => ({ ...current, detailsDimensions: event.target.value }))} />
               </label>
               <label>
                 Care

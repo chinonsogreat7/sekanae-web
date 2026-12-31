@@ -395,3 +395,23 @@ test("inventory export guards text cells, distinguishes reserved units and does 
   assert.ok(csv.includes(`"' =SUM(1,2)"""`));
   assert.ok(csv.includes('"5","3","2"'));
 });
+
+test("measurements can be deferred without losing the publication safeguards or showing empty details", () => {
+  const piece = products[1];
+  for (const dimensions of ["", "   "]) {
+    const product = { ...piece, details: { ...piece.details, dimensions } };
+    const ready = renderToStaticMarkup(createElement(ProductReadiness, { product }));
+    assert.match(ready, /Ready to publish/);
+    const html = renderToStaticMarkup(createElement(PreviewPiece, { product }));
+    assert.doesNotMatch(html, /Dimensions included|<summary>Dimensions/);
+    const blocked = renderToStaticMarkup(createElement(ProductReadiness, {
+      product: { ...product, images: [], material: "", tags: ["Publication hold"] },
+    }));
+    assert.match(blocked, /Publication hold/);
+    assert.match(blocked, /Photo/);
+    assert.match(blocked, /Material/);
+  }
+  const measured = renderToStaticMarkup(createElement(PreviewPiece, { product: piece }));
+  assert.match(measured, /Dimensions included/);
+  assert.match(measured, /<summary>Dimensions/);
+});
