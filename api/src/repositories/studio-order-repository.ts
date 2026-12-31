@@ -1,3 +1,4 @@
+import { config } from "../config.js";
 import {queueNotice} from "../services/notices.js";
 import { getPool } from "../db/pool.js";
 import { getOrderItems, mapOrderFromRows } from "./order-repository.js";
@@ -73,7 +74,7 @@ export async function editStudioOrder(id: string, patch: StudioPatch, actorEmail
     );
     if (result.rowCount) {
       if(patch.status==="fulfilled"){
-        await queueNotice("shipment:"+id,result.rows[0].customer_email,"Your SEKANAE order is on its way","Order #"+id.slice(0,8)+" has shipped."+(patch.carrier?" Track with "+patch.carrier+" using "+patch.tracking+".":""),client);
+        await queueNotice("shipment:"+id,result.rows[0].customer_email,"Your SEKANAE order is on its way","Order #"+id.slice(0,8)+" has shipped."+(patch.carrier?" Track with "+patch.carrier+" using "+patch.tracking+".":"")+" View your orders at "+new URL("/returns", config.WEB_ORIGIN).href,client);
       }
       await recordAuditLog(
         {

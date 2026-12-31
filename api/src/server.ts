@@ -118,8 +118,8 @@ export async function buildServer(latestStorefront?: () => StorefrontResult | un
     reply.header("Cache-Control","no-store");
     try {
       const probe = {
-        text: `select orders.checkout_request_hash, payment_events.extra_payment_reference, products.sku, studio_email_delivery.outcome
-          from shop_notices, available_inventory, studio_passkeys, shop_returns, product_views, orders, payment_events, products, studio_email_delivery limit 0`,
+        text: `select orders.checkout_request_hash, payment_events.extra_payment_reference, products.sku, studio_email_delivery.outcome, cart_reminder_suppressions.opted_in_at
+          from shop_notices, available_inventory, studio_passkeys, shop_returns, product_views, orders, payment_events, products, studio_email_delivery, cart_reminder_suppressions limit 0`,
         query_timeout: 3000,
       };
       await getPool().query(probe);

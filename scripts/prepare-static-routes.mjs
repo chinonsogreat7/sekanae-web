@@ -1,14 +1,18 @@
+import { checkIndexing, escapeMeta as escape } from "./check-indexing.mjs";
 import {catalogSignature} from "./catalog-signature.mjs";
 import { legacyProductPaths } from "./product-routes.mjs";
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import "tsx/esm";
-const { pages, siteUrl, metadata, productMetadata, productSchema } = await import("../src/utils/metadata.ts");
+const { pages, siteUrl, metadata, productMetadata, productSchema, productSocialTags } = await import("../src/utils/metadata.ts");
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const published=[];
-const template = await readFile(join(dist, "index.html"), "utf8");
+const verification = process.env.GOOGLE_SITE_VERIFICATION?.trim();
+if (verification && !/^[a-zA-Z0-9_-]{1,256}$/.test(verification)) throw new Error("Expected only the Search Console verification token.");
+const template = (await readFile(join(dist, "index.html"), "utf8"))
+  .replace(/<meta name="google-site-verification"[^>]*>/g, "");
 const studioRoutes = [
   "admin",
   "admin/products",
@@ -38,7 +42,7 @@ const studioRoutes = [
   "sekanae-studio/security",
 ].map(route => "/" + route);
 const sitemap = new Set();
-const escape = text => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+
 
 async function publish(path, product) {
   const meta = product ? productMetadata(product) : metadata(path);
@@ -63,6 +67,12 @@ async function publish(path, product) {
     if (!Object.hasOwn(fields, key)) return tag;
     return `<meta ${attr}="${key}" content="${escape(fields[key])}" />`;
   });
+  if (path === "/" && verification) html = html.replace("</head>", `<meta name="google-site-verification" content="${verification}" /></head>`);
+  if (product) {
+    const tags = Object.entries(productSocialTags(product)).map(([key,value]) =>
+      `<meta property="${key}" content="${escape(value)}" />`).join("\n");
+    html = html.replace("</head>", () => tags + "</head>");
+  }
   if (product) html = html.replace("</head>", () => `<script id="product-schema" type="application/ld+json">${productSchema(product)}</script></head>`);
   const output = path === "/404" ? dist : join(dist, path.slice(1));
   await mkdir(output, { recursive: true });
@@ -70,7 +80,8 @@ async function publish(path, product) {
   if (meta.robots === "index,follow") sitemap.add(meta.url);
 }
 
-for (const path of new Set([...Object.keys(pages), ...studioRoutes])) await publish(path);
+const routes = [...new Set([...Object.keys(pages), ...studioRoutes])];
+for (const path of routes) await publish(path);
 
 // Use the public API at build time. Never advertise fixture products on a live site.
 const api = process.env.SEKANAE_CATALOG_ORIGIN || process.env.VITE_API_URL;
@@ -104,3 +115,10 @@ await writeFile(join(dist, "sitemap.xml"), [
   ...entries, "</urlset>", "",
 ].join("\n"));
 await writeFile(join(dist, "robots.txt"), `User-agent: *\nAllow: /\nSitemap: ${siteUrl}/sitemap.xml\n`);
+
+const privateRoute = /^\/(404|wishlist|cart|checkout|sekanae-studio|admin)(\/|$)/;
+await checkIndexing({
+  dist, site: siteUrl, products: published, productMetadata,
+  publicPages: routes.filter(path => !privateRoute.test(path)),
+  privatePages: routes.filter(path => privateRoute.test(path)),
+});

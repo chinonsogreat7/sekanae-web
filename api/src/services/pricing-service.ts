@@ -12,6 +12,7 @@ export type OrderPricing = {
   discount: number;
   promoCode?: string;
   shipping: number;
+  freeDeliveryThreshold: number;
   delivery?: { min: number; max: number };
   tax: number;
   total: number;
@@ -88,6 +89,7 @@ export async function calculateOrderPricing(
       ...promotion,
       ...(delivery ? { delivery } : {}),
       shipping,
+      freeDeliveryThreshold: threshold,
       tax: includedTaxAmount(taxableAmount, settings.vatRate),
       total: roundMoney(taxableAmount),
       taxRate: settings.vatRate,
@@ -103,6 +105,7 @@ export async function calculateOrderPricing(
     ...promotion,
     ...(delivery ? { delivery } : {}),
     shipping,
+    freeDeliveryThreshold: threshold,
     tax,
     total: roundMoney(taxableAmount + tax),
     taxRate: settings.vatRate,

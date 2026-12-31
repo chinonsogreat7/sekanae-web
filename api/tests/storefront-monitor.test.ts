@@ -10,7 +10,7 @@ test("only the production storefront is monitored", () => {
   assert.equal(isProductionStore({ ...env, WEB_ORIGIN: "https://sekanae.co.example.test" }), false);
 });
 
-test("the API checks both public pages and the shared script without credentials or self-requests", async () => {
+test("the API checks home, shop and Studio pages and the shared script without credentials or self-requests", async () => {
   const paths: string[] = [];
   let invalid = "";
   const fixture: typeof fetch = async (input, options) => {
@@ -28,11 +28,12 @@ test("the API checks both public pages and the shared script without credentials
     const canonical = invalid === "fallback" ? url.origin : url.href;
     const entry = invalid === "script" ? "https://other.test/index.js" : "/assets/index-123.js";
     return new Response('<link rel="canonical" href="' + canonical + '"><div id="root"></div><script src="' + entry + '"></script>',
-      { headers: { "content-type": "text/html" } });
+      { headers: { "content-type": "text/html", "content-security-policy":
+        invalid === "policy" ? "default-src 'self'" : "media-src 'self' blob: https://res.cloudinary.com" } });
   };
   await checkStorefront(fixture);
-  assert.deepEqual(paths, ["/shop", "/sekanae-studio", "/assets/index-123.js"]);
-  for (invalid of ["fallback", "gateway", "asset", "script"]) await assert.rejects(checkStorefront(fixture));
+  assert.deepEqual(paths, ["/", "/shop", "/sekanae-studio", "/assets/index-123.js"]);
+  for (invalid of ["fallback", "gateway", "asset", "script", "policy"]) await assert.rejects(checkStorefront(fixture));
 });
 
 test("checks every 20 minutes with no overlap, confirms failures and records recovery", async () => {

@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import { type Product } from "../data/catalog";
 import { useStore } from "../context/store-context";
 import { formatMoney } from "../utils/money";
+import { colourStock } from "../utils/product-display";
 import { ProductImage } from "./ProductImage";
 
 type QuickViewProps = {
@@ -21,7 +22,7 @@ export function QuickView({ product, color, onClose }: QuickViewProps) {
     return null;
   }
 
-  const available = (product.variantStock?.[color]??product.stock)>0 && (product.colors.length ? product.colors.includes(color) : color === "Default");
+  const available = colourStock(product, color) > 0;
   return createPortal(
     <div ref={dialogRef} className="modal-backdrop" role="dialog" aria-modal="true" aria-label={`${product.name} quick view`}>
       <div className="quick-view-frame">

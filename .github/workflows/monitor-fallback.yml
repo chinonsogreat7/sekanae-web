@@ -2,7 +2,8 @@ name: Storefront coverage
 on:
   workflow_dispatch:
   schedule:
-    - cron: '57 * * * *'
+    # Halfway between primary slots. A fresh primary still suppresses the probe.
+    - cron: '17,37,57 * * * *'
   # Use activity from other timers even when those jobs are disabled or fail.
   workflow_run:
     workflows:
@@ -45,7 +46,9 @@ jobs:
               message="Primary check passed ${age}s ago. No extra traffic needed."
             elif (( age >= 1200 )); then
               message="Last primary success was $((age / 60)) minutes ago. Running the public checks."
-              echo "::warning::$message"
+              if (( age > 2400 )); then
+                echo "::warning::Gap in primary monitoring. This does not prove downtime. $message"
+              fi
             fi
           fi
           echo "$message" | tee -a "$GITHUB_STEP_SUMMARY"

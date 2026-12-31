@@ -134,6 +134,7 @@ test("launch, stock, fulfilment and reporting", { skip: !database }, async (t) =
             const q = response.json().data;
             assert.equal(q.canCheckout, true);
             assert.equal(q.shipping, shipping);
+            assert.equal(q.freeDeliveryThreshold, 65);
             assert.deepEqual(q.delivery, { min: 2, max: 3 });
             assert.equal(q.total, cents / 100 + shipping);
           }
@@ -219,6 +220,14 @@ test("launch, stock, fulfilment and reporting", { skip: !database }, async (t) =
       await db.query("update inventory_holds set expires_at=now()-interval '1 second'");
       assert.equal((await get("products")).json().data[0].variantStock.Ivory, 1);
       await reserveOrder(buyer, "first");
+      const { listSavedCartProductSummaries } = await import("../src/repositories/customer-cart-repository.js");
+      const { availableReminderItems } = await import("../src/services/abandoned-cart-service.js");
+      const saved = await listSavedCartProductSummaries([product]);
+      const item = { productId: product, color: "Ivory", quantity: 1, giftWrap: false };
+      assert.equal(saved.get(product)?.quantity, 3);
+      assert.deepEqual(availableReminderItems([item], saved), []);
+      const possible = { ...item, color: "Black", quantity: 2 };
+      assert.deepEqual(availableReminderItems([possible, possible, { ...item, color: "Missing" }], saved), [possible]);
       const payment = {
         orderId: buyer,
         eventId: "test",
@@ -237,6 +246,11 @@ test("launch, stock, fulfilment and reporting", { skip: !database }, async (t) =
       await checkShop();
       assert.equal((await db.query("select from inventory_holds")).rowCount, 0);
       assert.equal((await get("products")).json().data[0].stock, 3);
+      const shopper = await login(email);
+      const paid = (await get("customer/returns", shopper)).json().data[0];
+      assert.equal(paid.order_status, "paid");
+      assert.equal(paid.can_return, false);
+      assert.equal((await post("customer/returns", { item: paid.id, reason: "Before shipping" }, shopper)).statusCode, 409);
       const path = "/api/admin/orders/" + buyer;
       for (const status of ["processing", "fulfilled"]) {
         const revision = (await app.inject({ url: path, headers })).json().data.revision;
@@ -254,11 +268,80 @@ test("launch, stock, fulfilment and reporting", { skip: !database }, async (t) =
       }
       assert.equal((await db.query("select from shop_notices where topic like 'shipment:%'")).rowCount, 1);
     });
+    await t.test("cart reminders require separate consent and respect edits, opt-out and retries", async () => {
+      const owner = "reminders@example.test";
+      const account = await login(owner);
+      const path = "customer/cart/reminders";
+      const carts = await import("../src/repositories/customer-cart-repository.js");
+      const eligible = async () => (await carts.listSavedCartsReadyForReminder()).find(row => row.email === owner);
+      const choice = async () => (await get(path, account)).json().data.enabled;
+      const save = (enabled: boolean) => post(path, { enabled }, account);
+      assert.equal((await post(path,{enabled:true},browser)).statusCode,401);
+      assert.equal((await post(path,{enabled:true,email},account)).statusCode,400);
+      assert.equal(await choice(), false);
+      await carts.replaceCustomerCartInDatabase(owner,"EUR",[{ ...items[0],color:"Black",giftWrap:false }]);
+      await db.query("update saved_carts set updated_at=now()-interval '8 hours' where email=$1", [owner]);
+      assert.equal(await eligible(),undefined);
+      assert.equal((await save(true)).statusCode,200);
+      assert.equal(await choice(),true);
+      assert.equal(await eligible(),undefined);
+      const ageConsent = () => db.query("update cart_reminder_suppressions set opted_in_at=now()-interval '7 hours' where email=$1",[owner]);
+      await ageConsent();
+      const cart = await eligible();
+      assert.ok(cart);
+      const token = await carts.cartReminderToken(cart);
+      assert.ok(token);
+      // An older unavailable cart must not consume the worker's entire batch.
+      await carts.replaceCustomerCartInDatabase(email, "EUR", [{ ...items[0], giftWrap: false }]);
+      await carts.setCartReminderPreference(email, true);
+      await db.query("update saved_carts set updated_at=now()-interval '10 hours' where email=$1", [email]);
+      await db.query("update cart_reminder_suppressions set opted_in_at=now()-interval '10 hours' where email=$1", [email]);
+      assert.deepEqual((await carts.listSavedCartsReadyForReminder(1)).map(c => c.email), [owner]);
+      const { sendAbandonedCartReminders } = await import("../src/services/abandoned-cart-service.js");
+      const mock = t.mock.method(globalThis, "fetch", async () => Response.json({ id: randomUUID() }));
+      try {
+        config.RESEND_API_KEY = "mock";
+        assert.equal((await sendAbandonedCartReminders({ limit: 1 })).sent, 1);
+        assert.equal((await sendAbandonedCartReminders({ limit: 1 })).checked, 0);
+        assert.equal(mock.mock.callCount(), 1);
+        const [, request] = mock.mock.calls[0].arguments;
+        const message = JSON.parse(String(request?.body));
+        assert.equal(message.to, owner);
+        assert.match(message.html, /\?color=Black/);
+        assert.ok(message.html.includes("unsubscribe?token=" + token));
+        assert.match(new Headers(request?.headers).get("Idempotency-Key") ?? "", /^cart\/[0-9a-f]{64}$/);
+      } finally {
+        config.RESEND_API_KEY = undefined;
+        mock.mock.restore();
+        await carts.setCartReminderPreference(email, false);
+        await carts.clearCustomerCartInDatabase(email);
+      }
+      await carts.recordCartReminderSent(cart);
+      assert.equal((await carts.getCustomerCartFromDatabase(owner))?.reminderCount,1);
+      assert.equal(await carts.cartReminderToken(cart),undefined);
+      assert.match((await get("cart/reminders/unsubscribe?token=" + token)).body, /You are unsubscribed/);
+      assert.equal(await choice(),false);
+      await save(true);
+      await ageConsent();
+      await db.query("update saved_carts set last_reminder_sent_at=now()-interval '25 hours' where email=$1",[owner]);
+      const last = await eligible();
+      assert.ok(last);
+      await save(false);
+      assert.equal(await carts.cartReminderToken(last),undefined);
+      assert.equal(await eligible(),undefined);
+      assert.equal(await choice(),false);
+    });
     await t.test("only purchasers see their shipments and submit moderated reviews and returns", async () => {
       const customer = await login(email),
         other = await login("another@example.test");
       const entry = (await get("customer/returns", customer)).json().data[0];
       assert.equal(entry.tracking, "12345");
+      assert.equal(entry.can_return, true);
+      assert.equal(entry.order_status, "fulfilled");
+      await db.query("update orders set refund_state='pending' where id=$1", [entry.order_id]);
+      assert.equal((await get("customer/returns", customer)).json().data[0].can_return, false);
+      assert.equal((await post("customer/returns", { item: entry.id, reason: "Pending refund" }, customer)).statusCode, 409);
+      await db.query("update orders set refund_state=null where id=$1", [entry.order_id]);
       assert.equal((await get("customer/returns", other)).json().data.length, 0);
       const request = { item: entry.id, reason: "Not the right size" };
       const review = { product, stars: 4, body: "Beautiful piece" };

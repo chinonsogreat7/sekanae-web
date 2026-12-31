@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import type { Product } from "../data/catalog";
-import { defaultImage, metadata, productMetadata, productSchema } from "../utils/metadata";
+import { defaultImage, metadata, productMetadata, productSchema, productSocialTags } from "../utils/metadata";
 
 type PageMetaProps = {
   path: string;
@@ -45,8 +45,11 @@ export function PageMeta({ title, description: copy, path, image: photo, product
     upsertMeta('meta[property="og:type"]', { property: "og:type", content: product ? "product" : "website" });
     upsertMeta('meta[property="og:image:alt"]', { property: "og:image:alt", content: imageAlt });
     upsertMeta('meta[name="twitter:image:alt"]', { name: "twitter:image:alt", content: imageAlt });
-    document.head.querySelectorAll('meta[property="og:image:width"], meta[property="og:image:height"], #product-schema').forEach(node => node.remove());
+    document.head.querySelectorAll('meta[property="og:image:width"], meta[property="og:image:height"], #product-schema, meta[property^="product:"]').forEach(node => node.remove());
     if (product) {
+      for (const [property, content] of Object.entries(productSocialTags(product))) {
+        upsertMeta(`meta[property="${property}"]`, { property, content });
+      }
       const script = document.createElement("script");
       script.id = "product-schema";
       script.type = "application/ld+json";

@@ -13,13 +13,17 @@ export function isProductionStore(env: {
 export async function checkStorefront(request = fetch) {
   const entries = new Set<string>();
   const signal = AbortSignal.timeout(20_000);
-  for (const path of ["/shop", "/sekanae-studio"]) {
+  for (const path of ["/", "/shop", "/sekanae-studio"]) {
     const response = await request(origin + path, { redirect: "error", signal, cache: "no-store" });
     if (response.status !== 200 || !response.headers.get("content-type")?.includes("text/html")) {
       await response.body?.cancel();
       throw Error("Page unavailable");
     }
     const html = await response.text();
+    const media = response.headers.get("content-security-policy")?.split(";")
+      .map(rule => rule.trim().split(/\s+/)).find(([name]) => name === "media-src");
+    if (!media || !media.includes("blob:") || !media.includes("https://res.cloudinary.com"))
+      throw Error("Missing storefront media policy");
     const entry = html.match(/<script\b[^>]*\bsrc="(\/assets\/index-[\w-]+\.js)"/)?.[1];
     if (!entry || !html.includes('id="root"') ||
         !html.includes('rel="canonical" href="' + origin + path + '"')) throw Error("Unexpected page");

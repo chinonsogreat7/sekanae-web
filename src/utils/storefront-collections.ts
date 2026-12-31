@@ -31,3 +31,15 @@ export function collectionProducts(products: Product[], title: string | null, so
   const newest = matches.reverse();
   return [...newest.filter(isArrival), ...newest.filter(product => !isArrival(product))];
 }
+
+/** Preserve the exact category value used by the Shop filter. */
+export function homeCategories(products: Product[]) {
+  const picks = new Map<string, Product>();
+  for (const product of products) {
+    if (product.status === "draft" || !product.category.trim() || !product.images.some(Boolean)) continue;
+    const existing = picks.get(product.category);
+    if (!existing || (!existing.stock && product.stock > 0)) picks.set(product.category, product);
+  }
+  return Array.from(picks, ([title, product]) => ({ title, product }))
+    .sort((a, b) => Number(b.product.stock > 0) - Number(a.product.stock > 0) || a.title.localeCompare(b.title));
+}

@@ -1,3 +1,4 @@
+import { draftUpdates } from "../../../packages/admin/src/draft-specs.js";
 import { studioTransaction } from "../auth/studio-login.js";
 import type { FastifyInstance } from "fastify";
 import { getAdminActorEmail, requireAdmin } from "../auth/admin.js";
@@ -152,6 +153,47 @@ export async function registerAdminCatalogRoutes(app: FastifyInstance) {
       metadata: { slug: savedProduct.slug, sku: savedProduct.sku, stock: savedProduct.stock, status: savedProduct.status },
     });
     return ok(savedProduct);
+  });
+
+  app.patch("/admin/products/draft-specs", { bodyLimit: 128 * 1024 }, async request => {
+    const updates = draftUpdates.parse(request.body);
+    const actorEmail = getAdminActorEmail(request);
+    // Lock in a consistent order. A stale row rolls back all edits and audit entries.
+    await studioTransaction(async client => {
+      for (const { id, sku, version, material, materialDetails, dimensions, colors } of updates.sort((a, b) => a.id < b.id ? -1 : 1)) {
+        const conflict = () => Object.assign(new Error("Review " + sku + " again. The draft or its details changed. No updates saved."), { statusCode: 409 });
+        const draft = await client.query(`
+          select trim(details_materials)='' as missing_details from products
+          where id=$1 and sku=$2 and active and status='draft'
+          and ($3::text is null or trim(material)='')
+          and ($4::text is null or trim(details_dimensions)='')
+          and ($5::text is null or trim(details_materials)='')
+          for update`, [id, sku, material, dimensions, materialDetails]);
+        if (!draft.rowCount) throw conflict();
+        const stock = await client.query(
+          "update inventory set updated_at=clock_timestamp() where product_id=$1 and updated_at::text=$2 returning variants", [id, version],
+        );
+        if (!stock.rowCount) throw conflict();
+        if (colors) {
+          if (stock.rows[0].variants || (await client.query("select 1 from product_colors where product_id=$1", [id])).rowCount)
+            throw conflict();
+          await client.query(`insert into product_colors(product_id,color,sort_order)
+            select $1, value, ordinal-1 from unnest($2::text[]) with ordinality as c(value,ordinal)`, [id, colors]);
+        }
+        await client.query(`update products set material=coalesce($2,material),
+          details_materials=case when trim(details_materials)='' then coalesce($4,$2,details_materials) else details_materials end,
+          details_dimensions=coalesce($3,details_dimensions), updated_at=now() where id=$1`, [id, material, dimensions, materialDetails]);
+        await recordAuditLog({ actorEmail, action: "update", entityType: "product", entityId: id,
+          summary: "Filled confirmed draft details for " + sku,
+          metadata: { fields: [
+            material && "material",
+            (materialDetails || (material && draft.rows[0].missing_details)) && "materialDetails",
+            dimensions && "dimensions", colors && "colors",
+          ].filter(Boolean) },
+        }, client);
+      }
+    });
+    return ok({ updated: updates.length });
   });
 
   app.patch("/admin/products/:id/draft-photos", {

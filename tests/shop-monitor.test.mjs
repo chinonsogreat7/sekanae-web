@@ -63,7 +63,7 @@ test("the release check allows a cold start and a rollout but fails a sustained 
   assert.equal(time, 12 * 60000);
 });
 
-test("the monitor requires a direct response and the enforced policy on both storefront pages", async () => {
+test("the monitor requires a direct response and the enforced policy on home, shop and Studio", async () => {
   const policy = readFileSync("render.yaml", "utf8").match(/name: Content-Security-Policy\s+value: "([^"]+)"/)[1];
   let reportOnly, redirect, stale, denyCredentials, missingEntry;
   const server = createServer((req, res) => {
@@ -98,7 +98,7 @@ test("the monitor requires a direct response and the enforced policy on both sto
       env: { WEB_ORIGIN: origin, API_PUBLIC_URL: origin }, timeout: 10000,
     });
     await check();
-    for (const path of ["/shop", "/sekanae-studio"]) {
+    for (const path of ["/", "/shop", "/sekanae-studio"]) {
       reportOnly = path;
       await assert.rejects(check(), /enforced Content-Security-Policy differs/);
     }

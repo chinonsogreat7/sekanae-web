@@ -12,6 +12,7 @@ import { useStore } from "../context/store-context";
 import { useCatalog } from "../context/CatalogContext";
 import { type Product } from "../data/catalog";
 import { formatMoney } from "../utils/money";
+import { colourStock, preferredColour } from "../utils/product-display";
 import { recommendPieces } from "../utils/pairings";
 
 const recentlyViewedStorageKey = "sekanae_recently_viewed_products";
@@ -46,7 +47,7 @@ export function ProductPage() {
   const product = unavailable || !fallbackProduct ? undefined : detail ?? fallbackProduct;
   const [params, setParams] = useSearchParams();
   const variant = params.get("color") ?? "";
-  const selectedColor = product?.colors.includes(variant) ? variant : product?.colors[0] ?? "Default";
+  const selectedColor = product ? preferredColour(product, variant) : "Default";
   const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>(() => readRecentlyViewedProductIds());
   const viewed=product?.id;
   useEffect(()=>{
@@ -151,8 +152,8 @@ export function ProductPage() {
           {isLoadingProduct && <p className="api-status">Refreshing product details.</p>}
         </>}>
           <div className="product-cta-row">
-            <button className="primary-button" type="button" disabled={(product.variantStock?.[selectedColor]??product.stock)<1 || isLoadingProduct || !isCurrentProduct} onClick={() => addToCart(product.id, selectedColor)}>
-              {(product.variantStock?.[selectedColor]??product.stock)<1 ? "Sold out" : "Add to cart"}
+            <button className="primary-button" type="button" disabled={colourStock(product, selectedColor) < 1 || isLoadingProduct || !isCurrentProduct} onClick={() => addToCart(product.id, selectedColor)}>
+              {colourStock(product, selectedColor) < 1 ? "Sold out" : "Add to cart"}
             </button>
             <button
               className="secondary-button"
@@ -164,7 +165,7 @@ export function ProductPage() {
               Wishlist
             </button>
           </div>
-          <ShoppingTools key={product.id} product={product} color={selectedColor} soldOut={(product.variantStock?.[selectedColor]??product.stock)<1}/>
+          <ShoppingTools key={product.id} product={product} color={selectedColor} soldOut={colourStock(product, selectedColor) < 1}/>
       </Piece>
 
       {pairings.length>0&&<section className="section-pad">

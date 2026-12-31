@@ -5,15 +5,17 @@ import { ProductImage } from "../components/ProductImage";
 import { PromoCodeField } from "../components/PromoCodeField";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { CartReminders } from "../components/CartReminders";
 import { QuoteSummary } from "../components/QuoteSummary";
 import { useCartQuote } from "../hooks/useCartQuote";
 import { PageMeta } from "../components/PageMeta";
 import { useCatalog } from "../context/CatalogContext";
 import { useStore } from "../context/store-context";
+import { cartLineLimit } from "../utils/product-display";
 import { formatMoney } from "../utils/money";
 
 export function CartPage() {
-  const { cartProducts, currency, exchangeRates, cartItems, updateQuantity, removeFromCart, toggleGiftWrap } = useStore();
+  const { customerAccount, cartProducts, currency, exchangeRates, cartItems, updateQuantity, removeFromCart, toggleGiftWrap } = useStore();
   const hasCartItems = cartItems.length > 0;
   const quoteState = useCartQuote();
   const { loading, error, retry } = useCatalog();
@@ -54,7 +56,7 @@ export function CartPage() {
                       <Minus size={14} />
                     </button>
                     <span>{item.quantity}</span>
-                    <button type="button" onClick={() => updateQuantity(item.productId, item.quantity + 1, item.color)} disabled={item.quantity >= 99} aria-label={`Increase ${item.product.name} ${colorLabel(item.color)} quantity`}>
+                    <button type="button" onClick={() => updateQuantity(item.productId, item.quantity + 1, item.color)} disabled={item.quantity >= cartLineLimit(item.product, item.color, cartItems)} aria-label={`Increase ${item.product.name} ${colorLabel(item.color)} quantity`}>
                       <Plus size={14} />
                     </button>
                   </div>
@@ -79,6 +81,7 @@ export function CartPage() {
               )))}
             </div>
           )}
+          {customerAccount && <CartReminders key={customerAccount.email} />}
         </section>
         <aside className="summary-card">
           <ResumeCheckout order={quoteState.resumeOrderId} expand={quoteState.quote?.canCheckout === false} />

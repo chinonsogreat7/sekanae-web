@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, Heart, Maximize2, PackageCheck, Ruler, ShieldChe
 import { ProductImage } from "./ProductImage";
 import type { Product } from "../data/catalog";
 import { formatMoney } from "../utils/money";
-import { getSwatchClassName, getSwatchStyle } from "../utils/product-display";
+import { colourStock, preferredColour, getSwatchClassName, getSwatchStyle } from "../utils/product-display";
 
 function JewelleryGuide({ product }: { product: Product }) {
   if (
@@ -38,7 +38,7 @@ function JewelleryGuide({ product }: { product: Product }) {
 
 export function PreviewPiece({ product }: { product: Product }) {
   const [choice, choose] = useState("");
-  const color = product.colors.includes(choice) ? choice : (product.colors[0] ?? "");
+  const color = preferredColour(product, choice);
   return (
     <Piece
       key={product.id}
@@ -49,7 +49,7 @@ export function PreviewPiece({ product }: { product: Product }) {
     >
       <div className="product-cta-row">
         <button className="primary-button" type="button" disabled>
-          {(product.variantStock?.[color] ?? product.stock) > 0 ? "Add to cart" : "Sold out"}
+          {colourStock(product, color) > 0 ? "Add to cart" : "Sold out"}
         </button>
         <button className="secondary-button" type="button" disabled>
           <Heart size={16} />
@@ -139,7 +139,7 @@ export function Piece({
               aria-pressed={selectedImageIndex === index}
               onClick={() => setSelectedImageIndex(index)}
             >
-              <ProductImage sizes="100px" images={[image]} alt="" />
+              <ProductImage loading="lazy" fetchPriority="low" sizes="100px" images={[image]} alt="" />
             </button>
           ))}
         </div>

@@ -73,3 +73,23 @@ test("failed requests never retry a POST or include provider details in errors",
     assert.equal(calls.length, 2);
   }
 });
+
+test("missed timers can catch up later without creating a second export and UTC rollover resets eligibility", async () => {
+  let time = start, created = 0;
+  const exports = [];
+  const run = () => ensureDailyExport({
+    key: "fixture", database: "dpg-fixture", now: () => time, sleep: async ms => { time += ms; },
+    async request(_, { method }) {
+      if (method === "GET") return Response.json(exports);
+      exports.push({ ...today, id: String(++created), createdAt: new Date(time).toISOString() });
+      return new Response(null, { status: 202 });
+    },
+  });
+  time += 6 * 3600000;
+  assert.equal((await run()).requested, true);
+  time += 6 * 3600000;
+  assert.equal((await run()).requested, false);
+  time = start + 86400000;
+  assert.equal((await run()).requested, true);
+  assert.equal(created, 2);
+});

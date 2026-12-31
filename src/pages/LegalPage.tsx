@@ -38,7 +38,7 @@ function LegalPage({ path, updated, sections }: LegalPageProps) {
           <Link to="/client-care">Client Care</Link>
         </aside>
         <div className="legal-content">
-          {path==="/privacy"&&<article><h2>Shopping preferences</h2><p>Recently viewed pieces stay on this device until cleared. We use them and saved favourites to suggest pieces. Availability requests are separate from newsletter subscriptions. We delete pending requests after 180 days. Approved reviews display your rating and text publicly. Please omit personal details.</p></article>}
+          {path==="/privacy"&&<article><h2>Shopping preferences</h2><p>Recently viewed pieces stay on this device until cleared. We use them and saved favourites to suggest pieces. You can opt in to saved cart reminders in your cart and turn them off there or by email. This choice and availability requests are separate from newsletter subscriptions. We delete pending requests after 180 days. Approved reviews display your rating and text publicly. Please omit personal details.</p></article>}
           {path==="/returns"&&<Returns/>}
           {sections.map((section) => (
             <article key={section.title}>
@@ -92,7 +92,7 @@ export function ReturnsPage() {
   return (
     <LegalPage
       path="/returns"
-      updated="May 24, 2026"
+      updated="December 31, 2026"
       sections={[
         {
           title: "Eligibility",
@@ -119,7 +119,7 @@ export function PrivacyPage() {
   return (
     <LegalPage
       path="/privacy"
-      updated="December 26, 2026"
+      updated="December 31, 2026"
       sections={[
         {
           title: "Information we collect",

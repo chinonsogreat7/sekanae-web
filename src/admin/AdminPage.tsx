@@ -5,6 +5,8 @@ import { isOnHold, publicationGaps, publicationHold } from "../../packages/admin
 import { DraftPhotos } from "./DraftPhotos";
 import { ProductSearchFields } from "./ProductSearchFields";
 import { productPath, searchLimits } from "../../packages/catalog/src/product-search";
+import { CatalogReview } from "./CatalogReview";
+import { matchesReview, reviewFilters, type ProductFilter } from "./catalog-review";
 import { ProductReadiness } from "./ProductReadiness";
 import { PreviewPiece } from "../components/Piece";
 import { commerce } from "../api/commerce";
@@ -583,7 +585,7 @@ function Studio({reset}: {reset:()=>void}) {
   const [productPage, setProductPage] = useState(1);
   const [productSearch, setProductSearch] = useState("");
   const [productCategoryFilter, setProductCategoryFilter] = useState("");
-  const [productStatusFilter, setProductStatusFilter] = useState<"" | "draft" | "published" | "ready" | "incomplete" | "photos" | "held">("");
+  const [productStatusFilter, setProductStatusFilter] = useState<ProductFilter>("");
   const [productStockFilter, setProductStockFilter] = useState<"" | "low" | "out" | "available">("");
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -671,13 +673,7 @@ function Studio({reset}: {reset:()=>void}) {
         productTags(product).join(" "),
       ].some((value) => value.toLowerCase().includes(search));
       const matchesCategory = !productCategoryFilter || product.category === productCategoryFilter;
-      const matchesStatus = !productStatusFilter || (product.status ?? "published") === productStatusFilter ||
-        (product.status === "draft" && (
-          (productStatusFilter === "ready" && !publicationGaps(product).length) ||
-          (productStatusFilter === "held" && isOnHold(product)) ||
-          (productStatusFilter === "incomplete" && publicationGaps(product).length > 0) ||
-          (productStatusFilter === "photos" && !product.images.length)
-        ));
+      const matchesStatus = matchesReview(product, productStatusFilter);
       const matchesStock = productStockFilter === "available" ? product.stock > 0 : productStockFilter === "low"
         ? product.stock <= lowStockThreshold
         : productStockFilter === "out"
@@ -2162,6 +2158,20 @@ function Studio({reset}: {reset:()=>void}) {
               <button type="button" onClick={() => setProductStockFilter("low")}>Review</button>
             </div>
           )}
+          <CatalogReview products={adminProducts} base={adminBase} filter={productStatusFilter}
+            onFilter={value => {
+              setProductSearch(""); setProductCategoryFilter(""); setProductStockFilter("");
+              setProductStatusFilter(value); setSelectedProductIds([]);
+            }}
+            save={async updates => {
+              await readAdmin("/api/admin/products/draft-specs", { method: "PATCH", body: JSON.stringify(updates) });
+            }}
+            refresh={async () => {
+              setSelectedProductIds([]);
+              const refreshed = await readProducts();
+              await readAudit();
+              return Boolean(refreshed);
+            }} />
           <div className="admin-product-tools">
             <label>
               Search products
@@ -2197,10 +2207,7 @@ function Studio({reset}: {reset:()=>void}) {
               onChange={(value) => setProductStatusFilter(value as typeof productStatusFilter)}
               options={[
                 { label: "All statuses", value: "" },
-                { label: "Drafts · ready to publish", value: "ready" },
-                { label: "Drafts · incomplete", value: "incomplete" },
-                { label: "Drafts · missing photos", value: "photos" },
-                { label: "Drafts · on hold", value: "held" },
+                ...Object.entries(reviewFilters).map(([value, label]) => ({ label: "Drafts · " + label.toLowerCase(), value })),
                 { label: "Draft", value: "draft" },
                 { label: "Published", value: "published" },
               ]}

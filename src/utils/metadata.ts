@@ -1,3 +1,4 @@
+import { colorLabel } from "../../packages/catalog/src/color-label";
 import { productPath } from "../../packages/catalog/src/product-search";
 import type { Product } from "../data/catalog";
 
@@ -53,8 +54,8 @@ export const pages: Record<string, { title: string; description: string }> = {
     "title": "Privacy"
   },
   "/returns": {
-    "description": "Return guidance for eligible unused SEKANAE pieces and client-care support.",
-    "title": "Returns"
+    "description": "Track your SEKANAE order, review deliveries or request a return with Client Care.",
+    "title": "Orders and Returns"
   },
   "/sekanae-studio": {
     "description": "Sign in to SEKANAE Admin Studio.",
@@ -102,13 +103,25 @@ export function productMetadata(product: Product) {
   };
 }
 
+export function productSocialTags(product: Product) {
+  return {
+    "product:price:amount": product.price.toFixed(2),
+    "product:price:currency": "EUR",
+    "product:availability": product.stock > 0 ? "in stock" : "out of stock",
+  };
+}
+
 export function productSchema(product: Product) {
   return JSON.stringify({
     "@context": "https://schema.org",
     "@type": "Product",
     name: product.name,
     description: product.description,
+    url: siteUrl + productPath(product.slug),
     sku: product.id,
+    category: product.category,
+    material: product.material?.trim() || undefined,
+    color: product.colors?.length ? [...new Set(product.colors.map(colorLabel))] : undefined,
     image: product.images.filter(image => image.startsWith("https://")),
     brand: { "@type": "Brand", name: "SEKANAE" },
     offers: {

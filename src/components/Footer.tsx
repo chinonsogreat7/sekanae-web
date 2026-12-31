@@ -1,5 +1,6 @@
 import { Camera, Mail, MapPin } from "lucide-react";
 import { FormEvent, useState } from "react";
+import { homeCategories } from "../utils/storefront-collections";
 import {useCatalog} from "../context/CatalogContext";
 import { Link,useLocation } from "react-router-dom";
 import { getApiBaseUrl } from "../api/config";
@@ -16,17 +17,19 @@ export function Footer() {
 
   async function subscribe(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isSubmitting) return;
     setIsSubmitting(true);
     setNewsletterStatus(null);
 
     try {
       const response = await fetch(`${apiBaseUrl}/api/newsletter/subscribe`, {
         method: "POST",
+        signal: AbortSignal.timeout(12000),
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          email,
+          email: email.trim(),
           source: "footer",
         }),
       });
@@ -50,7 +53,7 @@ export function Footer() {
         <div>
           <h2 id="newsletter-title">Sign up for SEKANAE News</h2>
           <p>
-            Be the first to discover new arrivals, stories, and private client previews.
+            Be the first to discover new arrivals, stories, and private client previews. Unsubscribe anytime. <Link to="/privacy">Privacy</Link>
           </p>
         </div>
         <form className="newsletter-form" onSubmit={subscribe}>
@@ -61,6 +64,8 @@ export function Footer() {
             id="newsletter-email"
             type="email"
             autoComplete="email"
+            maxLength={254}
+            disabled={isSubmitting}
             placeholder="Email address"
             value={email}
             onChange={(event) => setEmail(event.target.value)}
@@ -84,8 +89,9 @@ export function Footer() {
         {products.length>0?<div>
           <h3>Shop</h3>
           <Link to="/shop">All Accessories</Link>
-          <Link to="/shop?category=Jewelry">Jewelry</Link>
-          <Link to="/shop?category=Handbags">Handbags</Link>
+          {homeCategories(products).slice(0, 4).map(({ title }) => (
+            <Link key={title} to={"/shop?category=" + encodeURIComponent(title)}>{title}</Link>
+          ))}
           <Link to="/collections">Collections</Link>
         </div>:<div><h3>Collection</h3><Link to="/">Launch updates</Link></div>}
         <div>
@@ -98,7 +104,7 @@ export function Footer() {
         <div>
           <h3>Client Services</h3>
           <Link to="/shipping">Shipping</Link>
-          <Link to="/returns">Returns</Link>
+          <Link to="/returns">Orders &amp; returns</Link>
           <Link to="/privacy">Privacy</Link>
           <Link to="/client-care">Contact Concierge</Link>
         </div>

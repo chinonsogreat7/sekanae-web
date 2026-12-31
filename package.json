@@ -45,6 +45,11 @@
     "vite": "^8.4.6",
     "zod": "4.6.7"
   },
+  "overrides": {
+    "@fastify/static": {
+      "glob": "15.0.20"
+    }
+  },
   "devDependencies": {
     "@types/node": "^22.12.0",
     "@types/pg": "^8.20.0",

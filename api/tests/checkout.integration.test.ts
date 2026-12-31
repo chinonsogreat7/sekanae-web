@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { Webhook } from "svix";
+import { randomBytes, randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import Stripe from "stripe";
@@ -27,10 +28,12 @@ test("checkout retries keep one order, payment session and stock movement", { sk
   t.mock.method(globalThis,"fetch", async (url: string, options: RequestInit) => {
     assert.equal(url,"https://api.resend.com/emails");
     mail.push(JSON.parse(String(options.body)));
-    return Response.json({ id: "mail-" + mail.length });
+    return Response.json({ id: randomUUID() });
   });
   const app = Fastify();
   registerErrorHandler(app);
+  const { registerResendWebhook } = await import("../src/routes/resend-webhook.js");
+  await app.register(registerResendWebhook, { prefix: "/api" });
   await app.register(registerOrderRoutes);
   await app.register(registerPaymentRoutes);
   await app.register(registerStripeWebhookRoutes);
@@ -192,6 +195,28 @@ test("checkout retries keep one order, payment session and stock movement", { sk
       assert.ok(!JSON.stringify(evidence).includes(session.id));
       assert.equal(mail.length, 4);
     });
+    await t.test("the paid order receives one matching signed delivery event even after replay", async () => {
+      const { rows: [receipt] } = await pool.query(
+        "select provider_message_id from email_events where order_id=$1 and template='customer_payment_confirmed'", [order.id],
+      );
+      const secret = "whsec_" + randomBytes(32).toString("base64");
+      config.RESEND_WEBHOOK_SECRET = secret;
+      const id = randomUUID();
+      const stamp = new Date();
+      const body = JSON.stringify({
+        type: "email.delivered", created_at: stamp.toISOString(), data: { email_id: receipt.provider_message_id },
+      });
+      const notify = () => app.inject({ method: "POST", url: "/api/resend/webhook", payload: body,
+        headers: { "content-type": "application/json", "svix-id": id,
+          "svix-timestamp": String(Math.floor(stamp.getTime() / 1000)), "svix-signature": new Webhook(secret).sign(id, stamp, body) },
+      });
+      for (const response of await Promise.all([notify(), notify()])) assert.equal(response.statusCode, 200);
+      const evidence = (await admin("GET", "orders/" + order.id)).json().data.evidence;
+      assert.equal(evidence.confirmations.length, 1);
+      assert.equal(evidence.confirmations[0].outcome, "delivered");
+      assert.equal(evidence.webhooks[0].id, "evt_Confirmed");
+      assert.equal(mail.length, 4);
+    });
     await t.test("an extra charge, browser return and failed mail cannot verify the original webhook or receipt", async () => {
       const testId = randomUUID();
       await pool.query(`insert into orders(id,customer_email,customer_name,currency,subtotal_cents,total_cents,
@@ -224,8 +249,9 @@ test("checkout retries keep one order, payment session and stock movement", { sk
       assert.equal(mail.length, 4);
     });
     await replaceCustomerCartInDatabase(email, "EUR", [{ ...payload.items[0], giftWrap: false, color: "Espresso" }]);
-    const { trackCheckoutSession } = await import("../src/repositories/payment-repository.js");
-    await trackCheckoutSession(order.id, session.id, true);
+    // A delayed expiry webhook must not cancel an already paid order or clear a fresh cart.
+    const expired = await deliver("checkout.session.expired", session, secret, "evt_ExpiredLate");
+    assert.equal(expired.statusCode, 200, expired.body);
     assert.equal((await confirm()).json().data.paymentStatus, "paid");
     assert.equal((await pool.query("select * from inventory_movements where order_id=$1", [order.id])).rowCount, 1);
     assert.equal((await post(url, { email })).statusCode, 409);
