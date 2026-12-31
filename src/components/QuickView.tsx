@@ -1,3 +1,4 @@
+import { colorLabel } from "../../packages/catalog/src/color-label";
 import { useDialogFocus } from "../hooks/useDialogFocus";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
@@ -35,7 +36,7 @@ export function QuickView({ product, color, onClose }: QuickViewProps) {
             <p className="price-line">{formatMoney(product.price, currency, exchangeRates)}</p>
             <p>{product.description}</p>
             <dl className="detail-list">
-              {product.colors.length > 0 && <div><dt>Color</dt><dd>{color}</dd></div>}
+              {product.colors.length > 0 && <div><dt>Color</dt><dd>{colorLabel(color)}</dd></div>}
               <div>
                 <dt>Material</dt>
                 <dd>{product.material}</dd>

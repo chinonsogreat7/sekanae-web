@@ -106,7 +106,7 @@ export function Footer() {
           <h3>Social</h3>
           <span><Camera size={16} /> @sekanae.co</span>
           <a href="mailto:care@sekanae.co"><Mail size={16} /> care@sekanae.co</a>
-          <span><MapPin size={16} /> Global delivery</span>
+          <span><MapPin size={16} /> Delivery in Malta</span>
         </div>
       </div>
     </footer>

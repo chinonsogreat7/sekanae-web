@@ -48,14 +48,15 @@ test("checkout retries keep one order, payment session and stock movement", { sk
     checkoutKey: key, customer: { name: "Test Shopper", email },
     shippingAddress: { country: "Malta", city: "Valletta", line1: "1 Test Street" },
     currency: "EUR", expectedTotal: 640,
-    notes: "Gift packaging requested for 1 × Monde Structured Top Handle (Ivory).\nGift card — Congratulations!\nFrom Alex",
-    items: [{ productId: "p-001", color: "Ivory", quantity: 1 }],
+    notes: "Gift packaging requested for 1 × Monde Structured Top Handle (Gold).\nGift card — Congratulations!\nFrom Alex",
+    items: [{ productId: "p-001", color: "#d4af37", quantity: 1 }],
   };
   const post = (url: string, body: object) => app.inject({ method: "POST", url, payload: body });
   const pool = getPool();
   const { replaceCustomerCartInDatabase, getCustomerCartFromDatabase } = await import("../src/repositories/customer-cart-repository.js");
   const { upsertCustomerProfile } = await import("../src/repositories/customer-auth-repository.js");
   try {
+    await pool.query("insert into product_colors (product_id, color, sort_order) values ('p-001', '#d4af37', 10) on conflict do nothing");
     await pool.query("update inventory set quantity=1 where product_id='p-001'");
     const readProduct = async () => (await admin("GET", "products")).json().data.find(
       (product: { id: string }) => product.id === "p-001",
@@ -71,7 +72,7 @@ test("checkout retries keep one order, payment session and stock movement", { sk
     assert.equal(first.statusCode, 200, first.body);
     const order = first.json().data;
     assert.equal(second.json().data.id, order.id);
-    assert.equal(order.items[0].color, "Ivory");
+    assert.equal(order.items[0].color, "#d4af37");
     assert.equal((await post("/orders", { ...payload, notes: "Changed" })).statusCode, 409);
     const url = "/orders/" + order.id + "/checkout-session";
     assert.equal((await post(url, { email })).statusCode, 503);
@@ -82,7 +83,10 @@ test("checkout retries keep one order, payment session and stock movement", { sk
     const stripe = new Stripe(config.STRIPE_SECRET_KEY);
     const sessions = Object.getPrototypeOf(stripe.checkout.sessions);
     const session = { payment_intent: "pi_" + key, amount_total: 64000, currency: "eur", id: "test_" + key, metadata: { orderId: order.id }, status: "open", payment_status: "unpaid", url: "https://example.com/test" };
-    const create = t.mock.method(sessions, "create", async (_: unknown, opts: Stripe.RequestOptions) => {
+    const create = t.mock.method(sessions, "create", async (input: Stripe.Checkout.SessionCreateParams, opts: Stripe.RequestOptions) => {
+      const product = input.line_items?.[0]?.price_data?.product_data;
+      assert.equal(product?.name, `${order.items[0].name} · Gold`);
+      assert.equal(product?.metadata?.color, "#d4af37");
       assert.ok(opts.idempotencyKey?.includes(order.id));
       return session;
     });

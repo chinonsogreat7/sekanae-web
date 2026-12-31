@@ -1,3 +1,4 @@
+import { colorLabel } from "../../packages/catalog/src/color-label";
 import { useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { ArrowLeft, ArrowRight, Heart, Maximize2, PackageCheck, Ruler, ShieldCheck, X } from "lucide-react";
 import { ProductImage } from "./ProductImage";
@@ -222,7 +223,7 @@ export function Piece({
               onClick={() => onColor(colorName)}
             >
               <span className={getSwatchClassName(colorName)} style={getSwatchStyle(colorName)} />
-              {colorName}
+              {colorLabel(colorName)}
             </button>
           ))}
         </div>

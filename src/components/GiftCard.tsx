@@ -1,3 +1,4 @@
+import { colorLabel } from "../../packages/catalog/src/color-label";
 import { useState } from "react";
 import type { CartItem } from "../context/store-types";
 import type { Product } from "../data/catalog";
@@ -19,7 +20,7 @@ export function GiftCard({
       {items.map(({ product, color, quantity, giftWrap }) => (
         <label className="checkbox-row" key={JSON.stringify([product.id, color])}>
           <input type="checkbox" checked={giftWrap} onChange={() => toggle(product.id, color)} />
-          {quantity} × {product.name} · {color}
+          {quantity} × {product.name} · {colorLabel(color)}
         </label>
       ))}
       {hasGifts && (

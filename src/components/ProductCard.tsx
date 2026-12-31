@@ -1,3 +1,4 @@
+import { colorLabel } from "../../packages/catalog/src/color-label";
 import { productPath } from "../../packages/catalog/src/product-search";
 import { Eye, Heart, ShoppingBag } from "lucide-react";
 import { useState } from "react";
@@ -42,13 +43,13 @@ export function ProductCard({ product, onQuickView }: ProductCardProps) {
           <p>{formatMoney(product.price, currency, exchangeRates)}</p>
         </div>
         <div className="swatches" role="group" aria-label={`${product.name} colors`}>
-          {product.colors.length > 0 && <span className="swatch-label">{selectedColor}</span>}
+          {product.colors.length > 0 && <span className="swatch-label">{colorLabel(selectedColor)}</span>}
           {product.colors.map((color) => (
             <button
               key={color}
               type="button"
-              title={`Select ${color}`}
-              aria-label={`Select ${color}`}
+              title={`Select ${colorLabel(color)}`}
+              aria-label={`Select ${colorLabel(color)}`}
               aria-pressed={selectedColor === color}
               className="swatch-button"
               onClick={() => setSelectedColor(color)}
@@ -59,7 +60,7 @@ export function ProductCard({ product, onQuickView }: ProductCardProps) {
         </div>
       </div>
       <div className="product-actions">
-        <button type="button" aria-label={`${(product.variantStock?.[selectedColor]??product.stock)<1 ? "Sold out" : "Add"} ${product.name}, ${selectedColor}`} disabled={(product.variantStock?.[selectedColor]??product.stock)<1} onClick={() => addToCart(product.id, selectedColor)}>
+        <button type="button" aria-label={`${(product.variantStock?.[selectedColor]??product.stock)<1 ? "Sold out" : "Add"} ${product.name}, ${colorLabel(selectedColor)}`} disabled={(product.variantStock?.[selectedColor]??product.stock)<1} onClick={() => addToCart(product.id, selectedColor)}>
           <ShoppingBag size={16} />
           <span>{(product.variantStock?.[selectedColor]??product.stock)<1 ? "Sold out" : "Add"}</span>
         </button>

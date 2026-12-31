@@ -1,3 +1,4 @@
+import { colorLabel } from "../packages/catalog/src/color-label";
 import { PreviewPiece } from "../src/components/Piece";
 import { ProductReadiness } from "../src/admin/ProductReadiness";
 import { createProductDraft, draftToProduct, productUrlError } from "../src/admin/product-draft";
@@ -414,4 +415,29 @@ test("measurements can be deferred without losing the publication safeguards or 
   const measured = renderToStaticMarkup(createElement(PreviewPiece, { product: piece }));
   assert.match(measured, /Dimensions included/);
   assert.match(measured, /<summary>Dimensions/);
+});
+
+test("gold swatches keep their stock key but show readable labels through checkout", () => {
+  const color = "#d4af37";
+  assert.equal(colorLabel("#D4AF37"), "Gold");
+  assert.equal(colorLabel("Rose Gold"), "Rose Gold");
+  assert.equal(colorLabel("#abcdef"), "#abcdef");
+  const product = { ...products[1], colors: [color], variantStock: { [color]: 1 } };
+  const preview = renderToStaticMarkup(createElement(PreviewPiece, { product }));
+  assert.match(preview, /background:#d4af37/);
+  assert.match(preview, />Gold<\/button>/);
+  assert.match(preview, />Add to cart<\/button>/);
+  const item = { product, productId: product.id, color, quantity: 1, giftWrap: true };
+  assert.match(giftDetails([item], "", ""), /\(Gold\)/);
+  const markup = renderToStaticMarkup(createElement(QuoteSummary, {
+    loading: false, error: null, retry() {},
+    quote: {
+      canCheckout: true, currency: "EUR", subtotal: 22, discount: 0, shipping: 4.5, tax: 0,
+      taxIncluded: true, taxRate: 0, total: 26.5,
+      items: [{ ...item, name: "Earrings", isAvailable: true, lineTotal: 22, unitPrice: 22 }],
+    },
+  }));
+  assert.match(markup, /Earrings \/ Gold × 1/);
+  assert.doesNotMatch(markup, /#d4af37/);
+  assert.equal(item.color, color);
 });

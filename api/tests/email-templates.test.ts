@@ -90,3 +90,18 @@ test("admin notifications retain status and direct staff to orders", () => {
   assert.match(email.html, /href="https:\/\/sekanae.example\/admin\/orders"/);
   assert.equal(email.template, 'admin_order_paid');
 });
+
+test("customer receipts and reminders use the gold label in HTML and plain text", () => {
+  const item = { ...order.items[0], color: "#D4AF37" };
+  const receipt = buildCustomerOrderEmail({ ...order, items: [item] }, true, context);
+  const reminder = buildCartReminderEmail({
+    email: "guest@example.com", items: [item], currency: "EUR", final: false,
+    webOrigin: context.webOrigin, unsubscribeUrl: "https://api.example/unsubscribe",
+  });
+  for (const email of [receipt, reminder]) {
+    assert.match(email.html, /Gold · Qty 1/);
+    assert.match(email.text, /\/ Gold × 1/);
+    assert.doesNotMatch(email.html + email.text, /#d4af37/i);
+  }
+  assert.equal(item.color, "#D4AF37");
+});

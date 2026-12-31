@@ -1,3 +1,4 @@
+import { colorLabel } from "../../packages/catalog/src/color-label";
 import { maltaFreeDeliveryEUR } from "../../packages/catalog/src/destinations";
 import type { CartQuote } from "../api/orders";
 import { formatCurrencyAmount } from "../utils/money";
@@ -28,7 +29,7 @@ export function QuoteSummary({ quote, loading, error, retry, destination, resume
       {quote.items.map((item, index) => (
         <div key={`${item.productId}:${item.color}:${index}`}>
           <span>
-            {item.name} / {item.color} × {item.quantity}
+            {item.name} / {colorLabel(item.color)} × {item.quantity}
             {!item.isAvailable && <strong className="quote-item-error">{item.message}</strong>}
           </span>
           <strong>{item.isAvailable ? money(item.lineTotal) : "Unavailable"}</strong>

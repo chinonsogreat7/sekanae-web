@@ -1,3 +1,4 @@
+import { colorLabel } from "../../packages/catalog/src/color-label";
 import { useState, useEffect } from "react";
 import { useStore } from "../context/store-context";
 import { commerce } from "../api/commerce";
@@ -50,7 +51,7 @@ function Requests() {
       {items?.map((item) => (
         <article key={item.id}>
           <strong>
-            {item.product_name} · {item.color} × {item.quantity}
+            {item.product_name} · {colorLabel(item.color)} × {item.quantity}
           </strong>
           <p>
             Order #{item.order_id.slice(0, 8)} {item.carrier && " · " + item.carrier + " " + item.tracking}

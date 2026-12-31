@@ -1,3 +1,4 @@
+import { colorLabel } from "../../../packages/catalog/src/color-label.js";
 import {reserveOrder,releaseFailedAttempt} from "./reservations.js";
 import { acceptsDelivery } from "../../../packages/catalog/src/destinations.js";
 import Stripe from "stripe";
@@ -48,7 +49,7 @@ export async function createCheckoutSession(orderId: string, email: string) {
       currency: order.currency.toLowerCase(),
       unit_amount: toCents(item.unitPrice),
       product_data: {
-        name: item.color === "Default" ? item.name : `${item.name} · ${item.color}`,
+        name: item.color === "Default" ? item.name : `${item.name} · ${colorLabel(item.color)}`,
         metadata: {
           productId: item.productId,
           color: item.color,
