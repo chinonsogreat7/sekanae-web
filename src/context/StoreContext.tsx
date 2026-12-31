@@ -1,3 +1,4 @@
+import { colorLabel } from "../../packages/catalog/src/color-label";
 import { productPath } from "../../packages/catalog/src/product-search";
 import { ShareWishlist } from "../components/SharedWishlist";
 import {commerce} from "../api/commerce";
@@ -316,7 +317,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
     setAccountNotice({
       message: "Added to cart.",
-      detail: [product.name, product.colors.length ? selectedColor : ""].filter(Boolean).join(" · "),
+      detail: [product.name, product.colors.length ? colorLabel(selectedColor) : ""].filter(Boolean).join(" · "),
     });
   }
 

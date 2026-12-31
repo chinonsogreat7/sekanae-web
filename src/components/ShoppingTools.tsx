@@ -1,3 +1,4 @@
+import { colorLabel } from "../../packages/catalog/src/color-label";
 import { productPath } from "../../packages/catalog/src/product-search";
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
@@ -112,7 +113,7 @@ export function ShoppingTools({
                   <p>{formatMoney(p.price, currency, exchangeRates)}</p>
                   <p>{p.material}</p>
                   {p.details.dimensions.trim() && <p>{p.details.dimensions}</p>}
-                  <p>{p.colors.join(", ")}</p>
+                  <p>{p.colors.map(colorLabel).join(", ")}</p>
                   <p>{p.stock ? "Available" : "Sold out"}</p>
                 </article>
               ))}

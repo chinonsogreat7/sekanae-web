@@ -1,3 +1,4 @@
+import { colorLabel } from "../../packages/catalog/src/color-label";
 import { productPath } from "../../packages/catalog/src/product-search";
 import {ResumeCheckout} from "../components/ResumeCheckout";
 import { ProductImage } from "../components/ProductImage";
@@ -38,7 +39,7 @@ export function CartPage() {
                   <ProductImage images={item.product.images} alt="" sizes="110px" />
                   <div>
                     <h2><Link to={productPath(item.product.slug) + "?color=" + encodeURIComponent(item.color)}>{item.product.name}</Link></h2>
-                    <p>{item.product.category} / {item.color}</p>
+                    <p>{item.product.category} / {colorLabel(item.color)}</p>
                     <label className="checkbox-row">
                       <input
                         type="checkbox"
@@ -48,17 +49,17 @@ export function CartPage() {
                       Request gift packaging
                     </label>
                   </div>
-                  <div className="quantity-control" role="group" aria-label={`${item.product.name}, ${item.color} quantity`}>
-                    <button type="button" onClick={() => updateQuantity(item.productId, item.quantity - 1, item.color)} aria-label={`Decrease ${item.product.name} ${item.color} quantity`}>
+                  <div className="quantity-control" role="group" aria-label={`${item.product.name}, ${colorLabel(item.color)} quantity`}>
+                    <button type="button" onClick={() => updateQuantity(item.productId, item.quantity - 1, item.color)} aria-label={`Decrease ${item.product.name} ${colorLabel(item.color)} quantity`}>
                       <Minus size={14} />
                     </button>
                     <span>{item.quantity}</span>
-                    <button type="button" onClick={() => updateQuantity(item.productId, item.quantity + 1, item.color)} disabled={item.quantity >= 99} aria-label={`Increase ${item.product.name} ${item.color} quantity`}>
+                    <button type="button" onClick={() => updateQuantity(item.productId, item.quantity + 1, item.color)} disabled={item.quantity >= 99} aria-label={`Increase ${item.product.name} ${colorLabel(item.color)} quantity`}>
                       <Plus size={14} />
                     </button>
                   </div>
                   <strong>{formatMoney(item.product.price * item.quantity, currency, exchangeRates)}</strong>
-                  <button className="icon-button" type="button" onClick={() => removeFromCart(item.productId, item.color)} aria-label={`Remove ${item.product.name} ${item.color}`}>
+                  <button className="icon-button" type="button" onClick={() => removeFromCart(item.productId, item.color)} aria-label={`Remove ${item.product.name} ${colorLabel(item.color)}`}>
                     <Trash2 size={18} />
                   </button>
                 </article>
@@ -72,7 +73,7 @@ export function CartPage() {
                 </div>
               ) : missingItems.map(item => (
                 <article className="cart-item unavailable-item" key={`${item.productId}:${item.color}`}>
-                  <p>This piece is no longer available ({item.color}).</p>
+                  <p>This piece is no longer available ({colorLabel(item.color)}).</p>
                   <button type="button" className="secondary-button" onClick={() => removeFromCart(item.productId, item.color)}>Remove unavailable piece</button>
                 </article>
               )))}

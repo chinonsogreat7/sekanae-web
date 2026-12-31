@@ -1,3 +1,4 @@
+import { colorLabel } from "../../../packages/catalog/src/color-label.js";
 // Shared presentation primitives. Dynamic text and URLs are escaped at the boundary;
 // bodyHtml/rows are trusted markup assembled by our email builders or admin editor.
 export const palette = { ink: "#231c18", muted: "#6f6259", line: "#e5ded3", gold: "#8b652c", champagne: "#d9c29b", paper: "#f4efe7" };
@@ -66,7 +67,7 @@ export function productSections(items: EmailProduct[], currency: string, origin:
     const href = safeEmailUrl(item.href, origin);
     const name = escapeHtml(item.name);
     const linkedName = href ? `<a href="${escapeHtml(href)}" style="color:${palette.ink};text-decoration:underline;">${name}</a>` : name;
-    const copy = `${label(`${String(index + 1).padStart(2, "0")} / Your selection`)}<h2 style="margin:12px 0 8px;font:${index === 0 ? 25 : 21}px/1.3 ${serif};font-weight:normal;color:${palette.ink};overflow-wrap:anywhere;">${linkedName}</h2><p style="margin:0 0 10px;font:12px/1.7 ${sans};color:${palette.muted};">${escapeHtml(item.color)} · Qty ${item.quantity}${item.giftWrap ? "<br/>Gift packaging requested" : ""}</p><p style="margin:0;font:14px/1.6 ${sans};color:${palette.ink};">${formatAmount(item.lineTotal, currency)}</p>`;
+    const copy = `${label(`${String(index + 1).padStart(2, "0")} / Your selection`)}<h2 style="margin:12px 0 8px;font:${index === 0 ? 25 : 21}px/1.3 ${serif};font-weight:normal;color:${palette.ink};overflow-wrap:anywhere;">${linkedName}</h2><p style="margin:0 0 10px;font:12px/1.7 ${sans};color:${palette.muted};">${escapeHtml(colorLabel(item.color))} · Qty ${item.quantity}${item.giftWrap ? "<br/>Gift packaging requested" : ""}</p><p style="margin:0;font:14px/1.6 ${sans};color:${palette.ink};">${formatAmount(item.lineTotal, currency)}</p>`;
     if (index === 0) return (image ? `<tr><td bgcolor="${palette.paper}" style="background:${palette.paper};"><img class="email-hero" src="${escapeHtml(image)}" width="600" height="360" alt="${escapeHtml(item.name)}" style="display:block;width:100%;max-width:600px;height:360px;object-fit:cover;background:${palette.paper};color:${palette.muted};font:14px/1.5 ${sans};"/></td></tr>` : "") + section(copy);
     return section(table(`<tr>${image ? `<td width="100" valign="top"><img class="email-photo" src="${escapeHtml(image)}" width="100" height="120" alt="${escapeHtml(item.name)}" style="display:block;width:100px;height:120px;object-fit:cover;background:${palette.paper};"/></td>` : ""}<td class="email-product-copy" valign="middle" style="${image ? "padding-left:22px;" : ""}">${copy}</td></tr>`));
   }).join("");

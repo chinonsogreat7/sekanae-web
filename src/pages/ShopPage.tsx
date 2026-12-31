@@ -1,3 +1,4 @@
+import { colorLabel } from "../../packages/catalog/src/color-label";
 import { LaunchPage,NotifyForm } from "../components/LaunchPage";
 import { Search, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -51,7 +52,7 @@ export function ShopPage() {
   const filter = (key: string) => (value: string) => update(key, value === "All" ? "" : value);
   const legacyGiftLink = params.get("category") === "Gift Shop" && !products.some(item => item.category === "Gift Shop");
   const category = legacyGiftLink ? "All" : params.get("category") ?? "All";
-  const color = params.get("color") ?? "All";
+  const color = colorLabel(params.get("color") ?? "All");
   const material = params.get("material") ?? "All";
   const occasion = params.get("occasion") ?? "All";
   const collection = params.get("collection");
@@ -66,7 +67,7 @@ export function ShopPage() {
   const setSort = (value: string) => update("sort", value === "featured" ? "" : value);
   const [quickView, setQuickView] = useState<{ id: string; color: string } | null>(null);
   const categoryOptions = useMemo(() => uniqueSorted(products.map((product) => product.category)), [products]);
-  const colorOptions = useMemo(() => uniqueSorted(products.flatMap((product) => product.colors)), [products]);
+  const colorOptions = useMemo(() => uniqueSorted(products.flatMap((product) => product.colors.map(colorLabel))), [products]);
   const materialOptions = useMemo(() => uniqueSorted(products.map((product) => product.material)), [products]);
   const occasionOptions = useMemo(() => uniqueSorted(products.flatMap((product) => product.occasion)), [products]);
   const highestPrice = useMemo(() => Math.max(800, ...products.map((product) => Math.ceil(product.price / 20) * 20)), [products]);
@@ -93,7 +94,7 @@ export function ShopPage() {
     const results = selectedCollection.filter((product) => {
       if (gifts && !isGift(product)) return false;
       const categoryMatch = category === "All" || product.category === category;
-      const colorMatch = color === "All" || product.colors.includes(color);
+      const colorMatch = color === "All" || product.colors.some((value) => colorLabel(value) === color);
       const materialMatch = material === "All" || product.material === material;
       const occasionMatch = occasion === "All" || product.occasion.includes(occasion);
       const searchMatch = !search || [
@@ -103,6 +104,7 @@ export function ShopPage() {
         product.material,
         product.description,
         product.colors.join(" "),
+        product.colors.map(colorLabel).join(" "),
         product.occasion.join(" "),
         product.tags?.join(" ") ?? "",
       ].some((value) => value.toLowerCase().includes(search));
