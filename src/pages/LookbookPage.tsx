@@ -16,7 +16,7 @@ export function LookbookPage() {
         </div>
       </section>
       <section className="section-pad">
-        <SectionHeading title="How SEKANAE moves" copy="Accessories for lives with appointments, passports, dinners, and ceremonies." />
+        <SectionHeading title="Ways to wear jewellery" copy="Pair your favourite pieces with what’s already in your wardrobe." />
         <div className="lookbook-grid">
           {lookbookStories.map((story) => (
             <article key={story.title}>

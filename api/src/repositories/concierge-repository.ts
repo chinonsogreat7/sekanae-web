@@ -46,22 +46,33 @@ function mapConciergeRequest(row: ConciergeRequestRow): ConciergeRequest {
 }
 
 export async function createConciergeRequestInDatabase(input: {
+  requestId?: string;
   name: string;
   email: string;
   topic: string;
   message: string;
 }) {
   const pool = getPool();
-  const result = await pool.query<ConciergeRequestRow>(
+  // Keep browser retry keys separate from the IDs of requests created by older clients.
+  const id = input.requestId ? "care-" + input.requestId : randomUUID();
+  const values = [id, input.name, input.email.toLowerCase(), input.topic, input.message];
+  const result = await pool.query(
     `
       insert into concierge_requests (id, name, email, topic, message)
       values ($1, $2, $3, $4, $5)
-      returning *
+      on conflict (id) do nothing
     `,
-    [randomUUID(), input.name, input.email.toLowerCase(), input.topic, input.message],
+    values,
   );
+  if (result.rowCount) return { id, created: true };
 
-  return mapConciergeRequest(result.rows[0]);
+  // A separate statement sees the winner of a concurrent insert. Never overwrite an existing ticket.
+  const existing = await pool.query(
+    `select 1 from concierge_requests
+     where id=$1 and name=$2 and email=$3 and topic=$4 and message=$5`,
+    values,
+  );
+  return existing.rowCount ? { id, created: false } : null;
 }
 
 export async function listConciergeRequestsFromDatabase(input: {

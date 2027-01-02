@@ -9,6 +9,7 @@ type CustomSelectProps = {
   label: string;
   name?: string;
   required?: boolean;
+  disabled?: boolean;
   autoComplete?: string;
   options: Array<string | CustomSelectOption>;
   value?: string;
@@ -21,7 +22,7 @@ function normalizeOption(option: string | CustomSelectOption): CustomSelectOptio
   return typeof option === "string" ? { label: option, value: option } : option;
 }
 
-export function CustomSelect({ label, name, options, value, defaultValue, onChange, className, required, autoComplete }: CustomSelectProps) {
+export function CustomSelect({ label, name, options, value, defaultValue, onChange, className, required, disabled, autoComplete }: CustomSelectProps) {
   return (
     <label className={["custom-select", className].filter(Boolean).join(" ")}>
       <span className="custom-select-label">{label}</span>
@@ -31,6 +32,7 @@ export function CustomSelect({ label, name, options, value, defaultValue, onChan
         value={value}
         defaultValue={defaultValue}
         required={required}
+        disabled={disabled}
         autoComplete={autoComplete}
         onChange={(event) => onChange?.(event.target.value)}
       >

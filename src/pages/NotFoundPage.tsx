@@ -18,8 +18,8 @@ export function NotFoundPage() {
             <span>collection.</span>
           </h1>
           <p>
-            The link may have changed, the piece may have moved, or the address may
-            need a second look. Return to the maison and continue from there.
+            The link may have changed or the piece may no longer be available.
+            Browse the collection or ask Client Care for help.
           </p>
           <div className="not-found-actions">
             <Link className="primary-button" to="/">Return home</Link>

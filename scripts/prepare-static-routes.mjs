@@ -5,7 +5,9 @@ import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import "tsx/esm";
-const { pages, siteUrl, metadata, productMetadata, productSchema, productSocialTags } = await import("../src/utils/metadata.ts");
+const {
+  pages, siteUrl, defaultImage, defaultImageDimensions, metadata, productMetadata, productSchema, productSocialTags,
+} = await import("../src/utils/metadata.ts");
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const published=[];
@@ -56,14 +58,15 @@ async function publish(path, product) {
     "og:description": meta.description,
     "og:url": meta.url,
     "og:image": meta.image,
-    "og:image:alt": meta.imageAlt ?? "SEKANAE luxury accessories maison",
-    "twitter:image:alt": meta.imageAlt ?? "SEKANAE luxury accessories maison",
+    "og:image:alt": meta.imageAlt,
+    ...defaultImageDimensions,
+    "twitter:image:alt": meta.imageAlt,
     "twitter:title": meta.title,
     "twitter:description": meta.description,
     "twitter:image": meta.image,
   };
   html = html.replace(/<meta\s+(name|property)="([^"]+)"[^>]*>/g, (tag, attr, key) => {
-    if (product && ["og:image:width", "og:image:height"].includes(key)) return "";
+    if (meta.image !== defaultImage && Object.hasOwn(defaultImageDimensions, key)) return "";
     if (!Object.hasOwn(fields, key)) return tag;
     return `<meta ${attr}="${key}" content="${escape(fields[key])}" />`;
   });

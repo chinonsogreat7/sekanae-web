@@ -131,6 +131,76 @@ test("Studio operations", { skip: !database }, async (t) => {
       assert.equal((await get("dashboard")).json().data.metrics.queues.replies, 2);
       await pool.query("delete from concierge_requests where id=any($1::text[])", [ids]);
     });
+    await t.test("Client Care retries create one ticket and one notification even when delivery fails", async (sub) => {
+      const { config } = await import("../src/config.js");
+      const saved = { ADMIN_EMAIL: config.ADMIN_EMAIL, RESEND_API_KEY: config.RESEND_API_KEY };
+      config.ADMIN_EMAIL = "support@example.test";
+      config.RESEND_API_KEY = "test-only";
+      const send = sub.mock.method(globalThis, "fetch", async () => Response.json({ message: "offline" }, { status: 503 }));
+      const payload = {
+        requestId: randomUUID(),
+        name: "  Client Care Test ", email: "care-test@example.test",
+        topic: "Product guidance", message: " Do you have this necklace? ",
+      };
+      try {
+        const submit = (changes = {}) => app.inject({
+          method: "POST", url: "/api/concierge/request", payload: { ...payload, ...changes },
+        });
+        const [response, retry] = await Promise.all([submit(), submit()]);
+        assert.equal(response.statusCode, 200);
+        assert.equal(response.json().data.status, "saved");
+        assert.equal(retry.statusCode, 200);
+        assert.deepEqual(response.json(), retry.json());
+        assert.equal((await submit({ message: "A different question" })).statusCode, 409);
+        assert.equal(send.mock.callCount(), 1);
+        const waiting = (await get("concierge?unanswered=true")).json().data;
+        assert.equal(waiting.length, 1);
+        assert.equal(waiting[0].id, response.json().data.id);
+        assert.equal(waiting[0].name, payload.name.trim());
+        assert.equal(waiting[0].message, payload.message.trim());
+        send.mock.mockImplementationOnce(async () => Response.json({}));
+        const next = await submit({ requestId: randomUUID(), message: "A different question" });
+        assert.equal(next.statusCode, 200);
+        assert.notEqual(next.json().data.id, waiting[0].id);
+        assert.equal(send.mock.callCount(), 2);
+        assert.equal(next.json().data.status, "saved");
+        const logged = await pool.query(
+          "select status from email_events where template='concierge_request' and recipient=$1",
+          [config.ADMIN_EMAIL],
+        );
+        assert.deepEqual(logged.rows.map(row => row.status), ["failed", "failed"]);
+      } finally {
+        Object.assign(config, saved);
+        await pool.query("delete from concierge_requests where email=$1", [payload.email]);
+      }
+    });
+    await t.test("Studio still accepts legacy Client Care forms when notifications are disabled", async () => {
+      const { config } = await import("../src/config.js");
+      const saved = {
+        ADMIN_EMAIL: config.ADMIN_EMAIL, ADMIN_LOGIN_EMAIL: config.ADMIN_LOGIN_EMAIL,
+        RESEND_API_KEY: config.RESEND_API_KEY,
+      };
+      const payload = {
+        name: "Sample Client", email: "offline@example.test", topic: "Orders", message: "When will it ship?",
+      };
+      try {
+        config.ADMIN_EMAIL = undefined;
+        config.RESEND_API_KEY = undefined;
+        const tickets = new Set<string>();
+        for (const recipient of [undefined, "owner@example.test"]) {
+          config.ADMIN_LOGIN_EMAIL = recipient;
+          const response = await app.inject({ method: "POST", url: "/api/concierge/request", payload });
+          assert.equal(response.statusCode, 200);
+          assert.equal(response.json().data.status, "saved");
+          tickets.add(response.json().data.id);
+        }
+        assert.equal(tickets.size, 2);
+        assert.equal((await get("concierge?unanswered=true")).json().data.length, 2);
+      } finally {
+        Object.assign(config, saved);
+        await pool.query("delete from concierge_requests where email=$1", [payload.email]);
+      }
+    });
     await t.test("MFA, staff activation, scoped changes and session revocation", async (auth) => {
       const { TOTP } = await import("otpauth");
       const request = (url: string, cookie: string, method = "GET", payload?: object) =>

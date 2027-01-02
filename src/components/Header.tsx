@@ -10,13 +10,14 @@ const allNavItems = [
   { label: "Shop", path: "/shop" },
   { label: "Collections", path: "/collections" },
   { label: "Gifting", path: "/shop?gifts=1" },
-  { label: "Discover", path: "/lookbook" },
 ];
 
 export function Header() {
   const {products,loading,error}=useCatalog();
   const preview=!products.length && !loading && !error;
-  const navItems=preview ? [{label:"Previews",path:"/collections"},{label:"Lookbook",path:"/lookbook"},{label:"Client Care",path:"/client-care"}] : allNavItems;
+  const navItems = preview
+    ? [{ label: "Previews", path: "/collections" }, { label: "Client Care", path: "/client-care" }]
+    : allNavItems;
   const [isOpen, setIsOpen] = useState(false);
   const drawerRef = useDialogFocus(isOpen, () => setIsOpen(false));
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
@@ -299,12 +300,14 @@ export function Header() {
                 </p>
               )}
             </div>
-            <div className="drawer-note">
-              <p>Designed for every destination.</p>
-              <Link to="/client-care" onClick={() => setIsOpen(false)}>
-                Client Care
-              </Link>
-            </div>
+            {!preview && (
+              <div className="drawer-note">
+                <p>Need help choosing a piece?</p>
+                <Link to="/client-care" onClick={() => setIsOpen(false)}>
+                  Client Care
+                </Link>
+              </div>
+            )}
           </div>
         </div>
       )}
