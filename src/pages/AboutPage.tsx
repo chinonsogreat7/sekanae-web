@@ -7,11 +7,10 @@ export function AboutPage() {
       <PageMeta path="/about" />
       <section className="about-hero">
         <div>
-          <h1>A refined accessories maison for women in motion.</h1>
+          <h1>Jewellery you reach for again.</h1>
           <p>
-            SEKANAE creates accessories with a global point of view: elegant, useful,
-            giftable pieces designed for modern women whose lives move across cultures,
-            calendars, cities, and ceremonies.
+            A pair of hoops by the mirror. A pendant you put on before you leave.
+            At SEKANAE, we choose jewellery with a place in your daily routine.
           </p>
         </div>
         <ProductImage
@@ -22,25 +21,24 @@ export function AboutPage() {
       </section>
       <section className="story-grid section-pad">
         <article>
-          <h2>Craft</h2>
+          <h2>Our eye for detail</h2>
           <p>
-            We begin with proportion, tactility, and restraint: leather that ages with
-            grace, silk that brings light to tailoring, and jewelry that completes a
-            look without overtaking it.
+            We look at the curve of a hoop, the way a pendant hangs and how two
+            chains sit together. Those details guide what we bring to the collection.
           </p>
         </article>
         <article>
-          <h2>Culture</h2>
+          <h2>Worn your way</h2>
           <p>
-            The brand is inspired by boutique hotels, galleries, old cities, modern
-            terminals, and the intimate rituals women carry across borders.
+            Wear a fine chain on its own, layer it with a favourite necklace or
+            pair it with bold earrings. Start with the pieces you already love.
           </p>
         </article>
         <article>
-          <h2>Ceremony</h2>
+          <h2>Gifts with meaning</h2>
           <p>
-            Our Bridal Atelier is part of the future of SEKANAE: a quieter kind of
-            wedding luxury for destination celebrations, vows, gifts, and keepsakes.
+            A bracelet can mark a birthday, a new beginning or a moment shared
+            between friends. Our Client Care team can help you choose a piece.
           </p>
         </article>
       </section>

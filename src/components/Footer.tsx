@@ -1,5 +1,6 @@
 import { Camera, Mail, MapPin } from "lucide-react";
 import { FormEvent, useState } from "react";
+import { clientCareEmail } from "../data/client-care";
 import { homeCategories } from "../utils/storefront-collections";
 import {useCatalog} from "../context/CatalogContext";
 import { Link,useLocation } from "react-router-dom";
@@ -82,36 +83,33 @@ export function Footer() {
             SEKANAE
           </Link>
           <p>
-            Accessories with a global point of view, crafted to accompany your finest
-            moments.
+            Jewellery for everyday wear and special occasions.
           </p>
         </div>
         {products.length>0?<div>
           <h3>Shop</h3>
-          <Link to="/shop">All Accessories</Link>
+          <Link to="/shop">All Jewellery</Link>
           {homeCategories(products).slice(0, 4).map(({ title }) => (
             <Link key={title} to={"/shop?category=" + encodeURIComponent(title)}>{title}</Link>
           ))}
           <Link to="/collections">Collections</Link>
         </div>:<div><h3>Collection</h3><Link to="/">Launch updates</Link></div>}
         <div>
-          <h3>Discover</h3>
-          <Link to="/lookbook">Lookbook</Link>
+          <h3>About SEKANAE</h3>
           <Link to="/bridal">Bridal Atelier</Link>
-          <Link to="/client-care">Client Care</Link>
-          <Link to="/about">Our World</Link>
+          <Link to="/about">Our Story</Link>
         </div>
         <div>
           <h3>Client Services</h3>
           <Link to="/shipping">Shipping</Link>
           <Link to="/returns">Orders &amp; returns</Link>
           <Link to="/privacy">Privacy</Link>
-          <Link to="/client-care">Contact Concierge</Link>
+          <Link to="/client-care">Client Care</Link>
         </div>
         <div>
           <h3>Social</h3>
           <span><Camera size={16} /> @sekanae.co</span>
-          <a href="mailto:care@sekanae.co"><Mail size={16} /> care@sekanae.co</a>
+          <a href={`mailto:${clientCareEmail}`}><Mail size={16} /> {clientCareEmail}</a>
           <span><MapPin size={16} /> Delivery in Malta</span>
         </div>
       </div>

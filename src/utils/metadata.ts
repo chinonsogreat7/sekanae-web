@@ -3,22 +3,25 @@ import { productPath } from "../../packages/catalog/src/product-search";
 import type { Product } from "../data/catalog";
 
 export const siteUrl = "https://sekanae.co";
-export const defaultImage = siteUrl + "/og-image.png";
+export const defaultImage = siteUrl + "/collections-jewellery.jpg";
+export const defaultImageAlt = "Gold-tone oval pendant and hoop earrings on pale stone";
+export const defaultImageDimensions = { "og:image:width": "1983", "og:image:height": "793" };
+
 export const pages: Record<string, { title: string; description: string }> = {
   "/": {
-    "description": "SEKANAE is a refined accessories maison for modern international women, offering jewelry, handbags, scarves, travel accessories, gifts, and Bridal Atelier previews.",
-    "title": "SEKANAÉ | Luxury Accessories for Women of the World"
+    "description": "Shop necklaces, earrings and bracelets from SEKANAÉ. Find jewellery for everyday wear, special occasions and gifts, with delivery in Malta.",
+    "title": "SEKANAÉ | Jewellery in Malta"
   },
   "/404": {
     "description": "The requested SEKANAE page could not be found. Return home, browse the collection, or contact Client Care.",
     "title": "Page Not Found | SEKANAE"
   },
   "/about": {
-    "description": "Discover the SEKANAE world: refined accessories shaped by craft, culture, movement, and modern ceremony.",
-    "title": "Our World"
+    "description": "Meet SEKANAE and learn how we choose jewellery for everyday wear, special occasions and gifts.",
+    "title": "About SEKANAE"
   },
   "/bridal": {
-    "description": "Preview SEKANAE Bridal Atelier pieces for destination weddings, keepsake gifts, ceremony clutches, and refined accessories.",
+    "description": "Request a private preview of SEKANAE wedding jewellery and keepsake gifts for brides and their loved ones.",
     "title": "Bridal Atelier"
   },
   "/wishlist": {
@@ -26,11 +29,11 @@ export const pages: Record<string, { title: string; description: string }> = {
     "description": "Explore a selection of SEKANAE pieces shared with you."
   },
   "/cart": {
-    "description": "Review selected SEKANAE accessories, gift packaging, shipping, and checkout details.",
+    "description": "Review selected SEKANAE jewellery, gift packaging, shipping, and checkout details.",
     "title": "Your Cart"
   },
   "/checkout": {
-    "description": "Complete secure checkout for selected SEKANAE accessories with delivery in Malta.",
+    "description": "Complete secure checkout for selected SEKANAE jewellery with delivery in Malta.",
     "title": "Secure Checkout"
   },
   "/checkout/success": {
@@ -42,7 +45,7 @@ export const pages: Record<string, { title: string; description: string }> = {
     "title": "Client Care"
   },
   "/collections": {
-    "description": "Explore SEKANAE collections for travel, evening, gold, everyday elegance, new arrivals, and considered gifting.",
+    "description": "Explore SEKANAE jewellery collections, from everyday earrings to necklaces for layering and bracelets for gifting.",
     "title": "Curated Collections"
   },
   "/lookbook": {
@@ -62,12 +65,12 @@ export const pages: Record<string, { title: string; description: string }> = {
     "title": "Admin Studio"
   },
   "/shipping": {
-    "description": "Tracked delivery guidance for SEKANAE accessories, gifts, and Bridal Atelier preview pieces.",
+    "description": "Tracked delivery guidance for SEKANAE jewellery, gifts, and Bridal Atelier preview pieces.",
     "title": "Shipping"
   },
   "/shop": {
-    "description": "Shop SEKANAE jewelry, handbags, scarves, sunglasses, leather goods, gifts, and travel accessories for women in motion.",
-    "title": "Shop Accessories"
+    "description": "Browse necklaces, bracelets and earrings from SEKANAE. Shop the latest jewellery and find a gift with delivery in Malta.",
+    "title": "Shop Jewellery"
   }
 };
 
@@ -75,11 +78,13 @@ export function metadata(path: string, title?: string, description?: string, ima
   const studio = /^\/(admin|sekanae-studio)(\/|$)/.test(path);
   const page = pages[studio ? "/sekanae-studio" : path] ?? pages["/"];
   const name = title ?? page.title;
+  const previewImage = image?.startsWith("https://") ? image : defaultImage;
   return {
     title: name.includes("SEKANA") ? name : name + " | SEKANAE",
     description: description ?? page.description,
     url: siteUrl + path,
-    image: image?.startsWith("https://") ? image : defaultImage,
+    image: previewImage,
+    imageAlt: previewImage === defaultImage ? defaultImageAlt : name,
     robots: studio || noIndex || /^\/(cart|checkout|wishlist|404)(\/|$)/.test(path) ? "noindex,nofollow" : "index,follow",
   };
 }
@@ -97,9 +102,7 @@ export function productMetadata(product: Product) {
   return {
     ...meta,
     title: product.seoTitle?.trim() || meta.title,
-    imageAlt: meta.image === defaultImage
-      ? "SEKANAE luxury accessories maison"
-      : product.imageAlt?.[cover]?.trim() || product.name,
+    imageAlt: meta.image === defaultImage ? defaultImageAlt : product.imageAlt?.[cover]?.trim() || product.name,
   };
 }
 

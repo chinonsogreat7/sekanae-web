@@ -31,7 +31,7 @@ export function CartPage() {
           {!hasCartItems ? (
             <div className="empty-state">
               <h2>Your cart is quiet.</h2>
-              <p>Discover pieces designed for every destination.</p>
+              <p>Explore our jewellery collection.</p>
               <Link to="/shop" className="primary-button">Shop the collection</Link>
             </div>
           ) : (

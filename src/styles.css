@@ -1061,8 +1061,36 @@ p {
 
 .collections-hero {
   background:
-    linear-gradient(rgba(9, 8, 7, 0.38), rgba(9, 8, 7, 0.76)),
-    url("https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&w=1600&q=88") center/cover;
+    linear-gradient(90deg, #faf1e3 0%, rgba(250, 241, 227, .92) 24%, transparent 54%),
+    url("/collections-jewellery.jpg") center 64% / cover no-repeat #f3e4ce;
+  min-height: clamp(25rem, 33vw, 42rem);
+  align-items: center;
+  padding-block: 3rem;
+}
+.collections-hero > div { max-width: 43%; }
+.collections-hero h1 {
+  color: var(--espresso);
+  font-size: clamp(2.55rem, 6.4vw, 6.5rem);
+  line-height: 1.03;
+  margin-bottom: 1.25rem;
+}
+.collections-hero p { color: var(--ink-soft); max-width: 34ch; line-height: 1.6; }
+
+@media (max-width: 820px) {
+  .page-hero.collections-hero {
+    min-height: 0;
+    background: #faf1e3;
+    padding: 0;
+  }
+  .collections-hero::before {
+    content: "";
+    display: block;
+    height: clamp(14rem, 62vw, 22rem);
+    background: url("/collections-jewellery.jpg") 81% 65% / cover no-repeat;
+  }
+  .collections-hero > div { max-width: none; padding: 2rem clamp(20px, 6vw, 48px); }
+  .collections-hero h1 { font-size: clamp(2.3rem, 9vw, 4rem); margin-bottom: .8rem; }
+  .page-hero.collections-hero p { max-width: 42ch; }
 }
 
 .lookbook-hero {
@@ -2218,6 +2246,13 @@ p {
 
 .faq-grid {
   grid-template-columns: repeat(2, 1fr);
+}
+
+.care-email {
+  color: var(--espresso);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+  overflow-wrap: anywhere;
 }
 
 .concierge-form textarea {

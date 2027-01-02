@@ -132,7 +132,7 @@ export function ShopPage() {
         <div>
           <h1>Shop SEKANAE</h1>
           <p>
-            Discover accessories and gifts for women in motion.
+            Explore necklaces, earrings and bracelets for yourself or someone special.
           </p>
         </div>
       </section>
@@ -150,7 +150,7 @@ export function ShopPage() {
                 ref={searchInput}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search bags, silk, pearl..."
+                placeholder="Search hoops, necklaces, bracelets…"
               />
             </span>
           </label>

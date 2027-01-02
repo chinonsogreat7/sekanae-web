@@ -100,13 +100,13 @@ export function HomePage() {
             Elegant pieces for life's most meaningful moments.
           </p>
           <Link to="/bridal" className="secondary-button">
-            Discover More
+            Explore Bridal Atelier
           </Link>
         </div>
       </section>
 
       <section className="section-pad journal-strip">
-        <SectionHeading title="The Journal" copy="Stories on style, travel, and modern femininity." />
+        <SectionHeading title="The Journal" copy="Notes on styling and giving jewellery." />
         <div className="journal-grid">
           {journalPosts.map((post) => (
             <article key={post.title}>

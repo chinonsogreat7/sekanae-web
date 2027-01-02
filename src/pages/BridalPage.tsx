@@ -15,18 +15,17 @@ export function BridalPage() {
         <div>
           <h1>The Bridal Atelier is coming soon</h1>
           <p>
-            A refined collection of jewelry, ceremony clutches, keepsake gifts, and
-            accessories for destination weddings and the women gathered around them.
+            A first look at wedding jewellery and keepsake gifts for brides and their loved ones.
           </p>
-          <Link to="/client-care" className="primary-button">Request private preview</Link>
+          <Link to="/client-care?topic=bridal" className="primary-button">Request private preview</Link>
         </div>
       </section>
-      <section className="section-pad">
+      {bridalProducts.length > 0 && <section className="section-pad">
         <h2>Preview Pieces</h2>
         <div className="product-grid">
           {bridalProducts.map((product) => <ProductCard key={product.id} product={product} />)}
         </div>
-      </section>
+      </section>}
     </div>
   );
 }

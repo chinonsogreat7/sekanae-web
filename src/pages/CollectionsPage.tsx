@@ -17,13 +17,12 @@ export function CollectionsPage() {
         <div>
           <h1>Curated Collections</h1>
           <p>
-            Shop by destination, mood, occasion, and the quiet confidence of timeless
-            accessories.
+            Find a necklace to layer, a bracelet to give or a pair of earrings to wear every day.
           </p>
         </div>
       </section>
       <section className="section-pad">
-        <SectionHeading title="Edits for every destination" copy="Travel, evening, gold, everyday elegance, and new arrivals." />
+        <SectionHeading title="Explore the collections" />
         {loading && !collections.length && <p role="status">Loading collections…</p>}
         {error && <div role="status"><p>Collections couldn’t load. Please try again.</p><button className="secondary-button" type="button" onClick={retry}>Try again</button></div>}
         {!loading && !error && !collections.length && <p>No collections are available right now. Please check back soon.</p>}

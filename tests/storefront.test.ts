@@ -24,7 +24,7 @@ import { products } from "../packages/catalog/src/index";
 import { deliveryDestinations, destinations, findDestination } from "../packages/catalog/src/destinations";
 import { getAttemptKey, rememberOrder, resumableOrder, finishAttempt, discardAttempt } from "../src/utils/checkout";
 import { QuoteSummary } from "../src/components/QuoteSummary";
-import { metadata, productMetadata, productSchema } from "../src/utils/metadata";
+import { defaultImage, defaultImageAlt, metadata, productMetadata, productSchema } from "../src/utils/metadata";
 import { CustomSelect } from "../src/components/CustomSelect";
 import { ProductImage } from "../src/components/ProductImage";
 import { TrustBrowserField } from "../src/admin/SecurityPanel";
@@ -518,4 +518,34 @@ test("gold swatches keep their stock key but show readable labels through checko
   assert.match(markup, /Earrings \/ Gold × 1/);
   assert.doesNotMatch(markup, /#d4af37/);
   assert.equal(item.color, color);
+});
+
+test("jewellery pages describe the current range and keep existing lookbook links valid", () => {
+  for (const path of ["/", "/collections", "/about", "/shop", "/bridal", "/lookbook"]) {
+    const page = metadata(path);
+    assert.equal(page.url, "https://sekanae.co" + path);
+    assert.doesNotMatch(page.description, /handbags|scarves|clutches|leather goods/i);
+    if (path !== "/lookbook") assert.match(page.title + page.description, /jewellery/i);
+  }
+  assert.match(metadata("/").description, /Malta/);
+  assert.equal(metadata("/collections").image, "https://sekanae.co/collections-jewellery.jpg");
+});
+
+test("social previews use the banner description only when the banner is displayed", () => {
+  assert.equal(metadata("/about").imageAlt, defaultImageAlt);
+  const missing = productMetadata({ ...products[0], images: [] });
+  assert.equal(missing.image, defaultImage);
+  assert.equal(missing.imageAlt, defaultImageAlt);
+  const cover = "https://example.test/necklace.jpg";
+  const photo = productMetadata({ ...products[0], images: [cover], imageAlt: { [cover]: "A lariat necklace" } });
+  assert.equal(photo.image, cover);
+  assert.equal(photo.imageAlt, "A lariat necklace");
+});
+
+test("an in-flight Client Care request disables the native topic field", () => {
+  const render = (disabled: boolean) => renderToStaticMarkup(createElement(CustomSelect, {
+    label: "Topic", name: "topic", options: ["Product guidance"], disabled,
+  }));
+  assert.match(render(true), /<select[^>]+disabled=""/);
+  assert.doesNotMatch(render(false), /<select[^>]+disabled/);
 });

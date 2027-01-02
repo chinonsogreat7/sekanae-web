@@ -88,6 +88,9 @@ export async function sendEmail(input: SendEmailInput): Promise<EmailSendResult>
     if (!response.ok) {
       throw new Error(payload.message ?? `Resend returned HTTP ${response.status}`);
     }
+    if (typeof payload.id !== "string" || !payload.id.trim()) {
+      throw new Error("Resend did not return a message ID.");
+    }
 
     await recordEmailEvent({
       orderId: input.orderId,

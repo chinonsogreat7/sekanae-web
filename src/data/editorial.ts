@@ -1,20 +1,20 @@
 export const journalPosts = [
   {
-    title: "From Day Meetings to Evening Departures",
+    title: "Layering Necklaces",
     category: "Style Notes",
-    excerpt: "How to build a travel-day wardrobe with structure, softness, and one exceptional accessory.",
+    excerpt: "Start with a short chain and add a longer pendant so each piece has room to move.",
     image: "https://images.unsplash.com/photo-1487412720507-e7ab37603c6f?auto=format&fit=crop&w=1000&q=85",
   },
   {
     title: "The Art of the Gift",
     category: "Client Care",
-    excerpt: "A considered guide to choosing accessories that feel personal, polished, and beautifully timed.",
+    excerpt: "Notice the jewellery they wear most. A favourite pair of earrings can point you towards a matching bracelet.",
     image: "https://images.unsplash.com/photo-1512909006721-3d6018887383?auto=format&fit=crop&w=1000&q=85",
   },
   {
     title: "A Note on Ceremony",
     category: "Bridal Atelier",
-    excerpt: "The future SEKANAE Bridal Atelier begins with luminous keepsakes for vows and destination celebrations.",
+    excerpt: "When choosing earrings for your wedding, try them with your hairstyle and veil before the day.",
     image: "https://images.unsplash.com/photo-1529634597503-139d3726fed5?auto=format&fit=crop&w=1000&q=85",
   },
 ];
@@ -22,22 +22,22 @@ export const journalPosts = [
 export const lookbookStories = [
   {
     title: "Work",
-    copy: "Tailored neutrals, sculptural jewelry, and a structured bag with enough poise for the long room.",
+    copy: "Frame an open collar with a fine chain and a small oval pendant.",
     image: "https://images.unsplash.com/photo-1487412720507-e7ab37603c6f?auto=format&fit=crop&w=1000&q=85",
   },
   {
     title: "Travel",
-    copy: "Silk, leather, and luminous details for departures that begin before sunrise.",
+    copy: "Pack one pair of hoops and a necklace you can wear together or separately.",
     image: "https://images.unsplash.com/photo-1500835556837-99ac94a94552?auto=format&fit=crop&w=1000&q=85",
   },
   {
     title: "Evening",
-    copy: "Pearl, gold, satin, and black acetate for rooms where the light lingers.",
+    copy: "Pair a simple neckline with statement earrings and a single bracelet.",
     image: "https://images.unsplash.com/photo-1469334031218-e382a71b716b?auto=format&fit=crop&w=1000&q=85",
   },
   {
     title: "Everyday Luxury",
-    copy: "Small rituals made finer: a silk scarf, a card holder, a pair of hoops, a city lunch.",
+    copy: "Reach for your favourite hoops and add a delicate chain for a little movement.",
     image: "https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=1000&q=85",
   },
 ];

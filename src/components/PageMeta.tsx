@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import type { Product } from "../data/catalog";
-import { defaultImage, metadata, productMetadata, productSchema, productSocialTags } from "../utils/metadata";
+import { defaultImage, defaultImageDimensions, metadata, productMetadata, productSchema, productSocialTags } from "../utils/metadata";
 
 type PageMetaProps = {
   path: string;
@@ -39,13 +39,17 @@ function upsertLink(rel: string, href: string) {
 export function PageMeta({ title, description: copy, path, image: photo, product, noIndex }: PageMetaProps) {
   useEffect(() => {
     const preview = product && productMetadata(product);
-    const { title: fullTitle, description, url: canonicalUrl, image, robots } = preview ?? metadata(path, title, copy, photo, noIndex);
-    const imageAlt = preview?.imageAlt ?? (image === defaultImage ? "SEKANAE luxury accessories maison" : fullTitle);
+    const { title: fullTitle, description, url: canonicalUrl, image, imageAlt, robots } = preview ?? metadata(path, title, copy, photo, noIndex);
     upsertMeta('meta[name="robots"]', { name: "robots", content: noIndex ? "noindex,nofollow" : robots });
     upsertMeta('meta[property="og:type"]', { property: "og:type", content: product ? "product" : "website" });
     upsertMeta('meta[property="og:image:alt"]', { property: "og:image:alt", content: imageAlt });
     upsertMeta('meta[name="twitter:image:alt"]', { name: "twitter:image:alt", content: imageAlt });
     document.head.querySelectorAll('meta[property="og:image:width"], meta[property="og:image:height"], #product-schema, meta[property^="product:"]').forEach(node => node.remove());
+    if (image === defaultImage) {
+      for (const [property, content] of Object.entries(defaultImageDimensions)) {
+        upsertMeta(`meta[property="${property}"]`, { property, content });
+      }
+    }
     if (product) {
       for (const [property, content] of Object.entries(productSocialTags(product))) {
         upsertMeta(`meta[property="${property}"]`, { property, content });
