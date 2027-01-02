@@ -67,10 +67,44 @@ test("Studio SKU survives draft edits and archiving, and cannot be reused concur
     assert.deepEqual(after.images,[cover,side]);
     assert.equal(after.status,"draft");
     assert.equal(after.stock,2);
-    const held = await save({
-      ...after, tags: ["Publication hold"], material: "Steel", colors: ["Gold"], occasion: ["Evening"],
-      details: { materials: "Steel", dimensions: "", care: "Keep dry", shipping: "Standard" },
+    const batch = (payload: object[]) => app.inject({
+      method:"PATCH", url:"/api/admin/products/draft-specs", headers, payload,
     });
+    const specs = { id: after.id, sku: after.sku, version: after.stockVersion, dimensions:"18 cm", colors:["Gold"] };
+    const anonymous = await app.inject({method:"PATCH",url:"/api/admin/products/draft-specs",payload:[specs]});
+    assert.equal(anonymous.statusCode,401);
+    assert.equal((await batch([specs, specs])).statusCode,400);
+    assert.equal((await batch([{...specs,status:"published"}])).statusCode,400);
+    assert.equal((await batch([{ ...specs, colors:["Gold","gold"] }])).statusCode,400);
+    assert.equal((await batch([specs, {...specs,id:"zzz-absent",sku:"DOES-NOT-EXIST"}])).statusCode,409);
+    assert.equal((await current()).details.dimensions,"");
+    const result=await batch([specs]);
+    assert.equal(result.statusCode,200,result.body);
+    const updated=await current();
+    assert.equal(updated.details.dimensions,"18 cm");
+    assert.deepEqual(updated.colors,["Gold"]);
+    assert.equal(updated.status,"draft");
+    assert.equal(updated.stock,2);
+    assert.deepEqual(updated.images,[cover,side]);
+    assert.equal((await batch([{...specs,version:updated.stockVersion}])).statusCode,409);
+    assert.equal((await batch([{id:specs.id,sku:specs.sku,version:after.stockVersion,material:"Steel"}])).statusCode,409);
+    const partial = await save({
+      ...updated, tags: ["Publication hold"], material: "Steel", colors: ["Gold"], occasion: ["Evening"],
+      details: { materials: "", dimensions: "", care: "Keep dry", shipping: "Standard" },
+    });
+    assert.equal(partial.statusCode, 200, partial.body);
+    const detailsOnly = { id: specs.id, sku: specs.sku, version: partial.json().data.stockVersion,
+      materialDetails: "Stainless steel" };
+    const concurrent = await Promise.all([batch([detailsOnly]), batch([detailsOnly])]);
+    assert.deepEqual(concurrent.map(response => response.statusCode).sort(), [200, 409]);
+    const filled = await current();
+    assert.equal(filled.material, "Steel");
+    assert.equal(filled.details.materials, "Stainless steel");
+    assert.deepEqual(filled.tags, ["Publication hold"]);
+    assert.equal(filled.stock, 2);
+    assert.equal(filled.status, "draft");
+    assert.equal((await batch([{...detailsOnly,version:filled.stockVersion,materialDetails:"Copper"}])).statusCode,409);
+    const held = await save(filled);
     assert.equal(held.statusCode, 200, held.body);
     const blocked = await save({ ...held.json().data, status: "published" });
     assert.equal(blocked.statusCode, 400, blocked.body);

@@ -6,7 +6,7 @@ import { Link } from "react-router-dom";
 import { type Product } from "../data/catalog";
 import { useStore } from "../context/store-context";
 import { formatMoney } from "../utils/money";
-import { getProductTags, getSwatchClassName, getSwatchStyle } from "../utils/product-display";
+import { colourStock, preferredColour, getProductTags, getSwatchClassName, getSwatchStyle } from "../utils/product-display";
 import { ProductImage } from "./ProductImage";
 
 type ProductCardProps = {
@@ -17,7 +17,8 @@ type ProductCardProps = {
 export function ProductCard({ product, onQuickView }: ProductCardProps) {
   const { currency, exchangeRates, addToCart, toggleWishlist, isWishlisted } = useStore();
   const [choice, setSelectedColor] = useState("");
-  const selectedColor = product.colors.includes(choice) ? choice : product.colors[0] ?? "Default";
+  const selectedColor = preferredColour(product, choice);
+  const soldOut = colourStock(product, selectedColor) < 1;
   const productUrl = productPath(product.slug) + (product.colors.length > 1 ? `?color=${encodeURIComponent(selectedColor)}` : "");
 
   return (
@@ -37,6 +38,7 @@ export function ProductCard({ product, onQuickView }: ProductCardProps) {
       <div className="product-card-body">
         <div>
           <p className="microcopy">{product.category}</p>
+          {soldOut && <span className="stock-label">Sold out</span>}
           <h3>
             <Link to={productUrl}>{product.name}</Link>
           </h3>
@@ -60,10 +62,13 @@ export function ProductCard({ product, onQuickView }: ProductCardProps) {
         </div>
       </div>
       <div className="product-actions">
-        <button type="button" aria-label={`${(product.variantStock?.[selectedColor]??product.stock)<1 ? "Sold out" : "Add"} ${product.name}, ${colorLabel(selectedColor)}`} disabled={(product.variantStock?.[selectedColor]??product.stock)<1} onClick={() => addToCart(product.id, selectedColor)}>
-          <ShoppingBag size={16} />
-          <span>{(product.variantStock?.[selectedColor]??product.stock)<1 ? "Sold out" : "Add"}</span>
-        </button>
+        {soldOut ? (
+          <Link to={productUrl} aria-label={`Notify me when ${product.name}, ${colorLabel(selectedColor)} is back`}>Notify me</Link>
+        ) : (
+          <button type="button" aria-label={`Add ${product.name}, ${colorLabel(selectedColor)}`} onClick={() => addToCart(product.id, selectedColor)}>
+            <ShoppingBag size={16} /><span>Add</span>
+          </button>
+        )}
         <button type="button" aria-label={`Save ${product.name}`} onClick={() => toggleWishlist(product.id)} aria-pressed={isWishlisted(product.id)}>
           <Heart size={16} fill={isWishlisted(product.id) ? "currentColor" : "none"} />
           <span>Save</span>

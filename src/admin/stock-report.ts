@@ -27,8 +27,23 @@ function cell(value: string | number) {
   return '"' + escaped.replaceAll('"', '""') + '"';
 }
 
-export function stockCsv(stock: StockRow[], includedTax: number) {
+export function reportCsv(rows: (string | number)[][]) {
+  return "\uFEFF" + rows.map(row => row.map(cell).join(",")).join("\r\n") + "\r\n";
+}
+
+export function downloadReport(kind: "stock" | "drafts", csv: string) {
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "SEKANAE-" + kind + "-" + new Date().toISOString().slice(0, 10) + ".csv";
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function stockCsv(stock: StockRow[], includedTax: number, counts: Record<string, string> = {}) {
   const rows = stock.map((row) => {
+    const raw = Object.hasOwn(counts, row.id) ? counts[row.id] : "";
+    const counted = /^\d+$/.test(raw) && Number.isSafeInteger(Number(raw)) ? Number(raw) : null;
     const { profit, margin } = economics(row, includedTax);
     return [
       row.sku ?? "",
@@ -42,32 +57,32 @@ export function stockCsv(stock: StockRow[], includedTax: number) {
       row.cost_cents === null ? "" : row.cost_cents / 100,
       profit === null ? "" : Number(profit),
       margin === null ? "" : Number(margin),
-      "",
-      "",
+      counted ?? "",
+      counted !== null && counted !== row.quantity ? "Difference " + (counted - row.quantity) : "",
     ];
   });
-  return (
-    "\uFEFF" +
+  return reportCsv([
     [
-      [
-        "SKU",
-        "Name",
-        "Status",
-        "On hand",
-        "Available",
-        "Held",
-        "By colour",
-        "Price EUR",
-        "Cost EUR",
-        "Unit profit EUR",
-        "Margin %",
-        "Physical count",
-        "Notes",
-      ],
-      ...rows,
-    ]
-      .map((fields) => fields.map(cell).join(","))
-      .join("\r\n") +
-    "\r\n"
-  );
+      "SKU", "Name", "Status", "On hand", "Available", "Held", "By colour",
+      "Price EUR", "Cost EUR", "Unit profit EUR", "Margin %", "Physical count", "Notes",
+    ],
+    ...rows,
+  ]);
+}
+
+export function stockForecast(rows: StockRow[], includedTax: number) {
+  let cost = 0, sales = 0, counted = 0, unknown = 0;
+  for (const row of rows) {
+    if (row.cost_cents === null) {
+      unknown += row.available;
+      continue;
+    }
+    counted += row.available;
+    sales += row.price_cents * row.available / (1 + includedTax);
+    cost += row.cost_cents * row.available;
+  }
+  return {
+    counted, unknown, profit: counted ? ((sales - cost) / 100).toFixed(2) : null,
+    margin: sales > 0 ? ((sales - cost) / sales * 100).toFixed(1) : null,
+  };
 }

@@ -1,6 +1,12 @@
-import { economics, stockCsv, type StockRow } from "./stock-report";
+import { useState } from "react";
+import { downloadReport, stockForecast, economics, stockCsv, type StockRow } from "./stock-report";
 
 export function StockSummary({ stock, tax }: { stock: StockRow[]; tax: number }) {
+  const [scope, setScope] = useState("all");
+  const [counts, setCounts] = useState<Record<string, string>>({});
+  const visible = stock.filter(row => scope === "all" || (scope === "missing" && row.cost_cents === null) ||
+    (scope === "held" && row.quantity > row.available) || row.status === scope);
+  const forecast = stockForecast(visible, tax);
   const missing = stock.filter((row) => row.cost_cents === null).length;
   const totals = stock.reduce(
     (s, p) => ({
@@ -11,12 +17,7 @@ export function StockSummary({ stock, tax }: { stock: StockRow[]; tax: number })
     { units: 0, available: 0, cost: 0 },
   );
   function download() {
-    const url = URL.createObjectURL(new Blob([stockCsv(stock, tax)], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "SEKANAE-stock-" + new Date().toISOString().slice(0, 10) + ".csv";
-    a.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadReport("stock", stockCsv(visible, tax, counts));
   }
   return (
     <details>
@@ -29,11 +30,21 @@ export function StockSummary({ stock, tax }: { stock: StockRow[]; tax: number })
         {missing} products need unit costs. Estimates use prices excluding included VAT, before discounts and
         overhead.
       </p>
+      <label>Report scope
+        <select value={scope} onChange={event => setScope(event.currentTarget.value)}>
+          <option value="all">All products</option><option value="published">Published</option>
+          <option value="draft">Drafts</option><option value="missing">Missing costs</option>
+          <option value="held">Reserved stock</option>
+        </select>
+      </label>
+      <p role="status">{visible.length} products in this report · {forecast.counted} available units with known costs.
+        {" "}{forecast.profit !== null ? "Potential gross profit €" + forecast.profit : "No profit estimate"}
+        {forecast.margin && " · " + forecast.margin + "% margin"}. {forecast.unknown} available units excluded for missing costs.</p>
       <button type="button" onClick={download}>
         Export inventory CSV
       </button>
       <p>
-        Compare physical counts with on-hand quantities, including held units. Correct differences below in
+        Compare physical counts with on-hand quantities, including held units. Export to keep your counts. They clear when you leave and never change stock. Correct differences below in
         Stock by colour and unit cost.
       </p>
       <div className="stock-report" role="region" aria-label="Stock and margin estimates" tabIndex={0}>
@@ -43,13 +54,16 @@ export function StockSummary({ stock, tax }: { stock: StockRow[]; tax: number })
               <th scope="col">Piece</th>
               <th scope="col">On hand</th>
               <th scope="col">Available</th>
+              <th scope="col">Count and difference</th>
               <th scope="col">Cost</th>
               <th scope="col">Profit per unit</th>
               <th scope="col">Margin</th>
             </tr>
           </thead>
           <tbody>
-            {stock.map((row) => {
+            {visible.map((row) => {
+              const count = Object.hasOwn(counts, row.id) ? counts[row.id] : undefined;
+              const difference = Number(count) - row.quantity;
               const { profit, margin } = economics(row, tax);
               return (
                 <tr key={row.id}>
@@ -59,6 +73,11 @@ export function StockSummary({ stock, tax }: { stock: StockRow[]; tax: number })
                   </th>
                   <td>{row.quantity}</td>
                   <td>{row.available}</td>
+                  <td><input type="number" min="0" step="1" inputMode="numeric" aria-label={"Physical count for " + (row.sku || row.name)}
+                    value={count ?? ""} onChange={event => setCounts({...counts, [row.id]:event.target.value})} />
+                    {count && <output>{/^\d+$/.test(count) && Number.isSafeInteger(Number(count))
+                      ? difference === 0 ? "Matches" : (difference > 0 ? "+" : "") + difference + " units"
+                      : "Use a whole number"}</output>}</td>
                   <td>{row.cost_cents === null ? "—" : "€" + (row.cost_cents / 100).toFixed(2)}</td>
                   <td>{profit === null ? "—" : "€" + profit}</td>
                   <td>{margin === null ? "—" : margin + "%"}</td>

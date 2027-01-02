@@ -1,3 +1,4 @@
+import { maltaFreeDeliveryEUR } from "../../packages/catalog/src/destinations";
 import { sessionFetch } from "../api/session";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { getApiBaseUrl } from "../api/config";
@@ -5,7 +6,7 @@ import { formatCurrencyAmount } from "../utils/money";
 
 type PromoCode = { code: string; percentage: number; minimumSubtotal: number; expiresAt: string | null; active: boolean };
 type Draft = { code: string; percentage: string; minimumSubtotal: string; expiresAt: string; active: boolean };
-const emptyDraft: Draft = { code: "", percentage: "10", minimumSubtotal: "0", expiresAt: "", active: true };
+const emptyDraft: Draft = { code: "", percentage: "10", minimumSubtotal: "0", expiresAt: "", active: false };
 function localDate(iso: string | null) {
   if (!iso) return "";
   const date = new Date(iso);
@@ -14,6 +15,14 @@ function localDate(iso: string | null) {
 export function PromoCodesPanel() {
   const [promos, setPromos] = useState<PromoCode[]>([]);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const [sample, setSample] = useState(String(maltaFreeDeliveryEUR));
+  const cents = Math.round(Number(sample) * 100);
+  const percent = Number(draft.percentage);
+  const validAmount = (value: string) => /^\d+(?:\.\d{1,2})?$/.test(value) && Number(value) <= 10_000_000;
+  const validExample = validAmount(sample) && cents > 0 && validAmount(draft.percentage) &&
+    percent > 0 && percent <= 100 && validAmount(draft.minimumSubtotal);
+  const qualifies = cents >= Math.round(Number(draft.minimumSubtotal) * 100);
+  const after = cents - (qualifies ? Math.round(cents * percent / 100) : 0);
   const [editing, setEditing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -56,6 +65,17 @@ export function PromoCodesPanel() {
       <button type="submit" disabled={saving || loading}>{saving ? "Saving…" : editing ? "Save promo code" : "Create promo code"}</button>
       {editing && <button type="button" disabled={saving} onClick={() => { setDraft(emptyDraft); setEditing(false); setError(null); }}>Cancel edit</button>}
     </form>
+    <details>
+      <summary>Preview discount before enabling</summary>
+      <label>Example basket in EUR<input type="number" min="0.01" step="0.01" inputMode="decimal" value={sample}
+        onChange={event => setSample(event.target.value)} /></label>
+      <p role="status">{validExample
+        ? (qualifies ? "After discount " : "Below the minimum. No discount applied. ") +
+          formatCurrencyAmount(after / 100, "EUR") +
+          (after >= maltaFreeDeliveryEUR * 100 ? " · Free Malta delivery" : " · Malta delivery extra")
+        : "Enter a positive basket, a valid percentage and a minimum spend."}</p>
+      <small>This estimate assumes an active code. Previewing never creates a code.</small>
+    </details>
     {error && <p className="admin-status" role="alert">{error}</p>}
     {message && <p className="admin-status" role="status">{message}</p>}
     <div className="admin-promo-list">

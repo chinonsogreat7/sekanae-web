@@ -41,6 +41,7 @@ for (const [url, valid] of [
       return r.meta.total > 0 && Boolean(firstProduct);
     },
   ],
+  [web + "/", pageIsValid],
   [web + "/shop", pageIsValid],
   [web + "/sekanae-studio", pageIsValid],
 ]) {

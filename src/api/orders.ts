@@ -116,6 +116,7 @@ export async function confirmCheckoutSession(sessionId: string) {
 }
 
 export type CartQuote = {
+  freeDeliveryThreshold?: number;
   delivery?:{min:number;max:number};
   currency: CurrencyCode;
   subtotal: number;

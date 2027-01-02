@@ -17,6 +17,10 @@ try {
   assert.equal(health.statusCode, 200);
   assert.equal(health.json().status, "ok");
 
+  const docs = await app.inject({ method: "GET", url: "/docs/static/swagger-ui.css" });
+  assert.equal(docs.statusCode, 200);
+  assert.match(String(docs.headers["content-type"]), /text\/css/);
+
   const cart = await app.inject({
     method: "POST",
     url: "/api/cart/validate",

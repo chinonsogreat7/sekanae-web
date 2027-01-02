@@ -151,7 +151,7 @@ export function Header() {
               <button
                 className={customerAccount ? "icon-button account-button is-signed-in" : "icon-button account-button"}
                 type="button"
-                aria-label="Account menu"
+                aria-label={customerAccount ? `${customerAccount.firstName}, account menu` : "Account menu"}
                 aria-expanded={isAccountMenuOpen}
                 aria-controls={isAccountMenuOpen ? "account-options" : undefined}
                 title={customerAccount ? `Signed in as ${customerAccount.email}` : "Account"}
@@ -180,6 +180,7 @@ export function Header() {
                       >
                         View profile
                       </button>
+                      <Link to="/returns" onClick={() => setIsAccountMenuOpen(false)}>Orders &amp; returns</Link>
                       <Link to="/checkout" onClick={() => setIsAccountMenuOpen(false)}>
                         Checkout
                       </Link>
@@ -280,6 +281,7 @@ export function Header() {
               >
                 {customerAccount ? "View profile" : "Sign in"}
               </button>
+              {customerAccount && <Link to="/returns" onClick={() => setIsOpen(false)}>Orders &amp; returns</Link>}
               {!customerAccount && (
                 <button
                   type="button"

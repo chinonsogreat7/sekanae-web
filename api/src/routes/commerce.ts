@@ -8,6 +8,7 @@ import { ok } from "../http.js";
 import { requireAdmin, identity } from "../auth/admin.js";
 import { studioTransaction } from "../auth/studio-login.js";
 import { recordAuditLog } from "../repositories/audit-repository.js";
+import { cartReminderPreference, setCartReminderPreference } from "../repositories/customer-cart-repository.js";
 import { customerEmailFromRequest } from "./customer-wishlist.js";
 import { queueNotice, ownerEmail } from "../services/notices.js";
 import { acceptsDelivery, destinations } from "../../../packages/catalog/src/destinations.js";
@@ -101,14 +102,26 @@ export async function registerCommerce(app: FastifyInstance) {
       return reply.code(409).send({ error: { message: "One review per purchased piece." } });
     return ok({ saved: true });
   });
+  app.get("/customer/cart/reminders", async req => {
+    const email = await customerEmailFromRequest(req);
+    return ok({ enabled: await cartReminderPreference(email) });
+  });
+  app.post("/customer/cart/reminders", async req => {
+    const email = await customerEmailFromRequest(req);
+    const { enabled } = z.strictObject({ enabled: z.boolean() }).parse(req.body);
+    await setCartReminderPreference(email, enabled);
+    return ok({ enabled });
+  });
   app.get("/customer/returns", async (req) => {
     const email = await customerEmailFromRequest(req);
     return ok(
       (
         await getPool().query(
-          `select i.id,i.order_id,i.product_name,i.color,i.quantity,o.carrier,o.tracking,r.status
+          `select i.id,i.order_id,i.product_name,i.color,i.quantity,o.carrier,o.tracking,r.status,
+ o.status as order_status,o.created_at as ordered_at,o.refund_state='pending' as refund_pending,
+ (o.status='fulfilled' and o.payment_status='paid' and o.refund_state is distinct from 'pending' and r.item_id is null) as can_return
  from orders o join order_items i on i.order_id=o.id left join shop_returns r on r.item_id=i.id
- where lower(o.customer_email)=lower($1) and ((o.status='fulfilled' and o.payment_status='paid') or r.item_id is not null)
+ where lower(o.customer_email)=lower($1) and (o.payment_status in ('paid','refunded') or r.item_id is not null)
  order by o.created_at desc`,
           [email],
         )
@@ -122,7 +135,7 @@ export async function registerCommerce(app: FastifyInstance) {
       .parse(req.body);
     const saved = await studioTransaction(async (client) => {
       const result = await client.query(
-        `insert into shop_returns(item_id,reason) select i.id,$3 from orders o join order_items i on i.order_id=o.id where i.id=$1 and lower(o.customer_email)=lower($2) and o.status='fulfilled' and o.payment_status='paid' on conflict do nothing`,
+        `insert into shop_returns(item_id,reason) select i.id,$3 from orders o join order_items i on i.order_id=o.id where i.id=$1 and lower(o.customer_email)=lower($2) and o.status='fulfilled' and o.payment_status='paid' and o.refund_state is distinct from 'pending' on conflict do nothing`,
         [item, email, reason],
       );
       if (result.rowCount)

@@ -1,3 +1,10 @@
+import { draftChecklist, matchesReview, legacyMatches } from "../src/admin/catalog-review";
+import { draftUpdates } from "../packages/admin/src/draft-specs";
+import { cartLineLimit, colourStock, preferredColour } from "../src/utils/product-display";
+import { homeCategories } from "../src/utils/storefront-collections";
+import { stockForecast } from "../src/admin/stock-report";
+import { DeliveryProgress } from "../src/components/QuoteSummary";
+import { productSocialTags } from "../src/utils/metadata";
 import { colorLabel } from "../packages/catalog/src/color-label";
 import { PreviewPiece } from "../src/components/Piece";
 import { ProductReadiness } from "../src/admin/ProductReadiness";
@@ -395,6 +402,77 @@ test("inventory export guards text cells, distinguishes reserved units and does 
   const csv=stockCsv([row],.18);
   assert.ok(csv.includes(`"' =SUM(1,2)"""`));
   assert.ok(csv.includes('"5","3","2"'));
+});
+
+test("categories feature available photography and variants without hiding a requested colour", () => {
+  const piece = {...products[0], variantStock: { Espresso: 0, Ivory: 1, Black: 0 }};
+  const groups = homeCategories([{...piece, stock:0}, {...products[1],status:"draft"}, {...products[2],images:[]}, piece]);
+  assert.deepEqual(groups,[{title:piece.category,product:piece}]);
+  assert.equal(preferredColour(piece), "Ivory");
+  assert.equal(preferredColour(piece,"Espresso"), "Espresso");
+  assert.equal(preferredColour(piece,"Missing"), "Ivory");
+  assert.equal(colourStock({...piece,variantStock:{Black:1}},"Ivory"),0);
+  assert.equal(cartLineLimit(piece,"Ivory",[]),1);
+  assert.equal(colourStock({...piece,stock:0},"Ivory"),0);
+  assert.equal(colourStock({...piece,colors:["constructor"]},"constructor"),0);
+  assert.equal(cartLineLimit({...products[0],stock:2},"Black",[{productId:piece.id,color:"Ivory",quantity:2}]),0);
+  assert.deepEqual(recommendPieces(products[1],[{...piece, images:[]}, {...piece,variantStock:{Espresso:0,Ivory:0,Black:0}}],[]), []);
+});
+
+test("delivery progress uses quoted currency and post-discount cents and disappears for blocked baskets", () => {
+  const quote = {currency:"EUR" as const, total:69.49,subtotal:70,discount:5.01,shipping:4.5, tax:0,taxIncluded:true,
+    taxRate:0,canCheckout:true,items:[],freeDeliveryThreshold:65};
+  const html = renderToStaticMarkup(createElement(DeliveryProgress, {quote}));
+  assert.match(html, /0\.01 more/);
+  assert.match(html, /value="6499" max="6500"/);
+  assert.match(renderToStaticMarkup(createElement(DeliveryProgress, {quote:{...quote,discount:5,shipping:0}})), /qualifies/);
+  assert.match(renderToStaticMarkup(createElement(DeliveryProgress, {quote:{...quote,currency:"USD",freeDeliveryThreshold:75}})), /10\.01 more/);
+  assert.equal(renderToStaticMarkup(createElement(DeliveryProgress, {quote:{...quote,canCheckout:false}})), "");
+});
+
+test("draft filters separate holds, legacy matches and a single missing detail", () => {
+  const piece = {...products[0],status:"draft" as const, sku:"SK-A", id:"a"};
+  const older = {...piece, sku:undefined, id:"b", name:piece.name.toUpperCase()};
+  assert.equal(matchesReview(piece,"ready"),true);
+  const unmeasured = {...piece,details:{...piece.details,dimensions:""}};
+  assert.equal(matchesReview(unmeasured,"ready"),true);
+  assert.equal(matchesReview(unmeasured,"one"),false);
+  assert.equal(matchesReview(unmeasured,"dimensions"),true);
+  const one = {...unmeasured, images:[]};
+  assert.equal(matchesReview(one,"one"),true);
+  assert.equal(matchesReview(one,"dimensions"),true);
+  assert.equal(matchesReview({...piece,material:"",details:{...piece.details,materials:""}},"one"),true);
+  assert.equal(matchesReview({...one,tags:["Publication hold"]},"one"),false);
+  assert.equal(matchesReview({...piece,status:"published"},"ready"),false);
+  assert.deepEqual(legacyMatches([older,piece]),[{draft:older, matches:[piece]}]);
+  const report = draftChecklist([older,one,{...piece,status:"published",name:"Private supply note"}]);
+  assert.match(report.split("\r\n")[1], /SK-A.*Photo/);
+  assert.match(report.split("\r\n")[2], /Check identity.*SK-A/);
+  assert.doesNotMatch(report,/Private supply note/);
+  const row = {id:"one",sku:"SK-A",version:"date",colors:["Gold"]};
+  assert.ok(draftUpdates.safeParse([row]).success);
+  for(const rows of [[row,row],[{...row,stock:12}],[{...row,status:"published"}],[{...row,colors:["Gold","gold"]}]])
+    assert.equal(draftUpdates.safeParse(rows).success,false);
+});
+
+test("reports use available units, known costs and physical count differences without changing inventory", () => {
+  const row={id:"a",sku:null,name:"A",status:"draft",quantity:5,available:3,cost_cents:300,price_cents:1180,updated:"date",colors:[],variants:null};
+  assert.deepEqual(stockForecast([row,{...row,id:"b",cost_cents:null}],.18),{counted:3,unknown:3,profit:"21.00",margin:"70.0"});
+  assert.match(stockCsv([row],.18,{a:"0"}), /"0","Difference -5"/);
+  assert.doesNotMatch(stockCsv([row],.18,{a:"-1"}), /Difference/);
+  assert.equal(row.quantity,5);
+});
+
+test("social previews match the public price, canonical URL and sold-out state", () => {
+  const piece = {...products[0],price:12.9,stock:0};
+  const tags = productSocialTags(piece);
+  assert.equal(tags["product:price:amount"], "12.90");
+  assert.equal(tags["product:availability"],"out of stock");
+  const schema = JSON.parse(productSchema(piece));
+  assert.equal(schema.url, productMetadata(piece).url);
+  assert.equal(schema.material, piece.material);
+  assert.deepEqual(JSON.parse(productSchema({...piece, colors:["#d4af37", "Gold", "Silver"]})).color, ["Gold","Silver"]);
+  assert.equal(schema.offers.availability,"https://schema.org/OutOfStock");
 });
 
 test("measurements can be deferred without losing the publication safeguards or showing empty details", () => {

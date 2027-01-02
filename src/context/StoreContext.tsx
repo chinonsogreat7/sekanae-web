@@ -1,3 +1,4 @@
+import { cartLineLimit, colourStock } from "../utils/product-display";
 import { colorLabel } from "../../packages/catalog/src/color-label";
 import { productPath } from "../../packages/catalog/src/product-search";
 import { ShareWishlist } from "../components/SharedWishlist";
@@ -299,13 +300,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   function addToCart(productId: string, selectedColor: string) {
     const product = products.find((candidate) => candidate.id === productId);
-    if (!product || (product.variantStock?.[selectedColor]??product.stock)<1 || (product.colors.length ? !product.colors.includes(selectedColor) : selectedColor !== "Default")) {
+    if (!product || colourStock(product, selectedColor) < 1) {
       setAccountNotice({ message: "Please select an available color.", tone: "error" });
+      return;
+    }
+    const quantity = cartItems.find(item => item.productId === productId && item.color === selectedColor)?.quantity ?? 0;
+    if (quantity >= cartLineLimit(product, selectedColor, cartItems)) {
+      setAccountNotice({ message: "Your cart already contains the available quantity.", tone: "error" });
       return;
     }
     void commerce("activity",{event:"cart"}).catch(()=>{});
     setCartItems((items) => {
       const existing = items.find((item) => item.productId === productId && item.color === selectedColor);
+      if ((existing?.quantity ?? 0) >= cartLineLimit(product, selectedColor, items)) return items;
       if (existing) {
         return items.map((item) =>
           item.productId === productId && item.color === selectedColor
@@ -337,11 +344,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       removeFromCart(productId, color);
       return;
     }
-    setCartItems((items) =>
-      items.map((item) =>
-        item.productId === productId && (!color || item.color === color) ? { ...item, quantity: Math.min(99, quantity) } : item
-      )
-    );
+    const product = products.find(candidate => candidate.id === productId);
+    if (!Number.isInteger(quantity)) return;
+    setCartItems(items => items.map(item => {
+      if (item.productId !== productId || (color && item.color !== color)) return item;
+      // Allow a shopper to reduce a stale line even if it still exceeds current stock.
+      if (quantity > item.quantity && (!product || quantity > cartLineLimit(product, item.color, items))) return item;
+      return { ...item, quantity };
+    }));
   }
 
   function toggleGiftWrap(productId: string, color?: string) {

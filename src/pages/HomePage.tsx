@@ -11,8 +11,11 @@ import { useCatalog } from "../context/CatalogContext";
 import { journalPosts } from "../data/editorial";
 import { CatalogFeedback } from "../components/CatalogFeedback";
 import { ProductImage } from "../components/ProductImage";
-import { arrivalsPreviewSize, arrivalsTitle, collectionProducts } from "../utils/storefront-collections";
+import { arrivalsPreviewSize, arrivalsTitle, collectionProducts, homeCategories } from "../utils/storefront-collections";
 import { HomeHero } from "../components/HomeHero";
+import { productPath } from "../../packages/catalog/src/product-search";
+import { useStore } from "../context/store-context";
+import { formatMoney } from "../utils/money";
 import { getHero } from "../api/client";
 
 const arrivalsPath = `/shop?collection=${encodeURIComponent(arrivalsTitle)}`;
@@ -34,9 +37,9 @@ export function HomePage() {
   const { collections } = useCollections();
   const { products, error, loading, retry } = useCatalog();
   const newArrivals = collectionProducts(products, arrivalsTitle).slice(0, arrivalsPreviewSize);
-  const categories = ["Jewelry", "Handbags", "Scarves", "Travel Accessories", "Leather Goods"]
-    .map((title) => ({ title, product: products.find((product) => product.category === title) }))
-    .filter(({ product }) => Boolean(product));
+  const { currency, exchangeRates } = useStore();
+  const categories = homeCategories(products);
+  const single = products.length === 1 ? newArrivals[0] : undefined;
 
   if(!products.length) return <LaunchPage path="/" />;
   return (
@@ -44,11 +47,12 @@ export function HomePage() {
       <PageMeta path="/" />
       <HomeHero hero={hero} product={featuredProduct(products)} />
 
-      {categories.length > 0 && <section className="section-pad" aria-label="Shop by category">
+      {categories.length > 1 && <section className="section-pad" aria-label="Shop by category">
+        <h2>Shop by category</h2>
         <div className="category-grid boutique-category-grid">
           {categories.map(({ title, product }) => (
             <Link to={`/shop?category=${encodeURIComponent(title)}`} className="category-tile" key={title}>
-              <ProductImage images={product!.images} alt="" loading="lazy" sizes="(max-width: 820px) 46vw, 19vw" />
+              <ProductImage images={product.images} alt="" loading="lazy" sizes="(max-width: 820px) 46vw, 19vw" />
               <span>{title}<MoveRight size={14} strokeWidth={1.4} aria-hidden="true" /></span>
             </Link>
           ))}
@@ -59,16 +63,26 @@ export function HomePage() {
         <SectionHeading
           title={arrivalsTitle}
         >
-          <Link to={arrivalsPath} className="text-link">
+          {!single && <Link to={arrivalsPath} className="text-link">
             View all <ArrowRight size={16} />
-          </Link>
+          </Link>}
         </SectionHeading>
         <CatalogFeedback loading={loading} error={error} total={products.length} matches={newArrivals.length} retry={retry} />
-        <div className="product-grid home-arrivals-grid">
+        {single ? <article className="featured-arrival">
+          <ProductImage images={single.images.length > 1 ? [...single.images.slice(1), single.images[0]] : single.images}
+            imageAlt={single.imageAlt} alt={single.name} loading="lazy" sizes="(max-width: 650px) 100vw, 45vw" />
+          <div>
+            <Link className="text-link" to={"/shop?category=" + encodeURIComponent(single.category)}>{single.category}</Link>
+            <h3>{single.name}</h3>
+            <strong>{formatMoney(single.price, currency, exchangeRates)}{single.stock === 0 ? " · Sold out" : ""}</strong>
+            <p>{single.description}</p>
+            <Link className="primary-button" to={productPath(single.slug)}>{single.stock ? "View piece" : "Get restock alerts"}</Link>
+          </div>
+        </article> : <div className="product-grid home-arrivals-grid">
           {newArrivals.map((product) => (
             <ProductCard key={product.id} product={product} />
           ))}
-        </div>
+        </div>}
       </section>
 
       <section className="bridal-editorial-band">

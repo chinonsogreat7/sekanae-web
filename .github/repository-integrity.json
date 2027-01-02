@@ -2,5 +2,5 @@
   ".github/workflows/repository-integrity.yml": "df2d45bc9d5e5a60b25efd32028737113899e3c4e6994df281716b6287a3a9d0",
   ".gitignore": "aca32c5f126081476f677d34eb7c9b4ec4f0c52bff112a4323cab0d6661c0a6e",
   "eslint.config.js": "ad011dc006791eab36bd76b49116743aac4e34441be7a38881b4aa315455e9c3",
-  "package.json": "d5026ebe0e5e9896d94252188c37fb3d15b3b96abd1928e2f787a47a72298301"
+  "package.json": "ccfb3cdd84e28aadc7e65c0d4474035317669bb955b6f2a444ed0d962a5e63f0"
 }

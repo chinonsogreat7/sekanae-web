@@ -27,6 +27,9 @@ export type SavedCartProductSummary = {
   name: string;
   price: number;
   image?: string;
+  quantity: number;
+  variants: Record<string, number> | null;
+  colors: string[];
 };
 
 type SavedCartRow = {
@@ -47,6 +50,9 @@ type ProductSummaryRow = {
   name: string;
   price_cents: number;
   image: string | null;
+  quantity: number;
+  variants: Record<string, number> | null;
+  colors: string[];
 };
 
 function mapSavedCart(row: SavedCartRow): SavedCart {
@@ -177,19 +183,29 @@ export async function listSavedCartsReadyForReminder(limit = 50): Promise<SavedC
     `
       select sc.*
       from saved_carts sc
-      left join cart_reminder_suppressions crs on lower(crs.email) = lower(sc.email) and crs.suppressed_at is not null
+      join cart_reminder_suppressions crs on crs.email = lower(sc.email)
+        and crs.opted_in_at is not null and crs.suppressed_at is null
       where jsonb_array_length(sc.items) > 0
         and sc.converted_at is null
         and sc.cleared_at is null
         and sc.reminder_count < 2
         and sc.updated_at <= now() - interval '6 hours'
         and sc.updated_at >= now() - interval '14 days'
-        and crs.email is null
+        and crs.opted_in_at <= now() - interval '6 hours'
         and (
           sc.last_reminder_sent_at is null
           or sc.last_reminder_sent_at <= now() - interval '24 hours'
         )
-      order by sc.updated_at asc
+        -- Exclude unavailable carts before LIMIT so they cannot starve later shoppers.
+        and exists (
+          select 1 from jsonb_array_elements(sc.items) as item(line)
+          join products p on p.id = line->>'productId' and p.active and p.status='published'
+          join product_colors c on c.product_id=p.id and c.color = line->>'color'
+          join available_inventory i on i.product_id=p.id
+          where (line->>'quantity')::int between 1 and i.quantity
+            and (i.variants is null or (i.variants->>c.color)::int >= (line->>'quantity')::int)
+        )
+      order by sc.updated_at asc, sc.email
       limit $1
     `,
     [limit],
@@ -198,34 +214,49 @@ export async function listSavedCartsReadyForReminder(limit = 50): Promise<SavedC
   return result.rows.map(mapSavedCart);
 }
 
-export async function recordCartReminderSent(email: string) {
+export async function recordCartReminderSent(cart: SavedCart) {
   const pool = getPool();
   await pool.query(
     `
       update saved_carts
       set reminder_count = reminder_count + 1,
-        last_reminder_sent_at = now(),
-        updated_at = updated_at
+        last_reminder_sent_at = now()
       where lower(email) = lower($1)
+        and date_trunc('milliseconds', updated_at) = $2::timestamptz
+        and reminder_count = $3 and cleared_at is null and converted_at is null
     `,
-    [email],
+    [cart.email, cart.updatedAt, cart.reminderCount],
   );
 }
 
-export async function getOrCreateCartReminderSuppressionToken(email: string) {
-  const pool = getPool();
-  const token = randomUUID();
-  const result = await pool.query<{ token: string }>(
-    `
-      insert into cart_reminder_suppressions (email, token)
-      values (lower($1), $2)
-      on conflict (email) do update set email = excluded.email
-      returning token
-    `,
-    [email, token],
+export async function cartReminderPreference(email: string) {
+  const result = await getPool().query(
+    "select 1 from cart_reminder_suppressions where email=lower($1) and opted_in_at is not null and suppressed_at is null", [email],
   );
+  return Boolean(result.rowCount);
+}
 
-  return result.rows[0].token;
+export async function setCartReminderPreference(email: string, enabled: boolean) {
+  await getPool().query(`
+    insert into cart_reminder_suppressions (email,token,opted_in_at,suppressed_at)
+    values (lower($1),$2,case when $3 then now() end,case when not $3 then now() end)
+    on conflict (email) do update set
+      opted_in_at=excluded.opted_in_at, suppressed_at=excluded.suppressed_at
+  `, [email, randomUUID(), enabled]);
+}
+
+// Recheck both consent and the saved cart after loading prices and availability.
+export async function cartReminderToken(cart: SavedCart) {
+  const result = await getPool().query<{ token: string }>(`
+    select crs.token from cart_reminder_suppressions crs
+    join saved_carts sc on lower(sc.email)=crs.email
+    where crs.email=lower($1) and crs.suppressed_at is null
+      and crs.opted_in_at <= now() - interval '6 hours'
+      and sc.cleared_at is null and sc.converted_at is null
+      and date_trunc('milliseconds',sc.updated_at)=$2::timestamptz
+      and sc.reminder_count=$3
+  `, [cart.email, cart.updatedAt, cart.reminderCount]);
+  return result.rows[0]?.token;
 }
 
 export async function suppressCartRemindersByToken(token: string) {
@@ -233,7 +264,7 @@ export async function suppressCartRemindersByToken(token: string) {
   const result = await pool.query<{ email: string }>(
     `
       update cart_reminder_suppressions
-      set suppressed_at = now()
+      set suppressed_at = now(), opted_in_at = null
       where token = $1
       returning email
     `,
@@ -260,6 +291,8 @@ export async function listSavedCartProductSummaries(productIds: string[]): Promi
         p.slug,
         p.name,
         p.price_cents,
+        i.quantity, i.variants,
+        array(select color from product_colors where product_id=p.id) as colors,
         (
           select pi.url
           from product_images pi
@@ -268,6 +301,7 @@ export async function listSavedCartProductSummaries(productIds: string[]): Promi
           limit 1
         ) as image
       from products p
+      join available_inventory i on i.product_id=p.id and i.quantity > 0
       where p.active = true
         and p.status = 'published'
         and p.id = any($1::text[])
@@ -281,6 +315,9 @@ export async function listSavedCartProductSummaries(productIds: string[]): Promi
       slug: row.slug,
       name: row.name,
       price: row.price_cents / 100,
+      quantity: row.quantity,
+      colors: row.colors,
+      variants: row.variants,
       image: row.image ?? undefined,
     });
     return summaries;

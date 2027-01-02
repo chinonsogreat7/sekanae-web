@@ -11,6 +11,22 @@ type Props = {
   error: string | null;
   retry: () => void;
 };
+export function DeliveryProgress({ quote }: { quote: CartQuote }) {
+  if (!quote.canCheckout || quote.items.some(item => !item.isAvailable)) return null;
+  // The quote has already applied the shop's exchange rate and discount.
+  const threshold = quote.freeDeliveryThreshold ?? (quote.currency === "EUR" ? maltaFreeDeliveryEUR : 0);
+  if (quote.shipping === 0) return <p role="status" className="delivery-progress">Your order qualifies for free Malta delivery.</p>;
+  if (!(threshold > 0)) return <p>Free Malta delivery from €{maltaFreeDeliveryEUR} after discounts.</p>;
+  const goal = Math.round(threshold * 100);
+  const value = Math.max(0, Math.round(quote.subtotal * 100) - Math.round(quote.discount * 100));
+  if (value >= goal) return null;
+  return <section className="delivery-progress" aria-label="Free delivery">
+    <p role="status">{formatCurrencyAmount((goal - value) / 100, quote.currency)} more after discounts qualifies for free Malta delivery.</p>
+    <progress value={value} max={goal} aria-label="Progress towards free Malta delivery" />
+    <small>On orders of {formatCurrencyAmount(threshold, quote.currency)} after discounts.</small>
+  </section>;
+}
+
 export function QuoteSummary({ quote, loading, error, retry, destination, resumeOrderId }: Props) {
   if (loading) return <p role="status">Checking prices and delivery…</p>;
   if (error)
@@ -56,7 +72,7 @@ export function QuoteSummary({ quote, loading, error, retry, destination, resume
               Allow 1–2 working days for processing, then {quote.delivery.min}–{quote.delivery.max} working days for delivery.
             </p>
           )}
-          {quote.shipping > 0 && <p>Free Malta delivery from €{maltaFreeDeliveryEUR} after discounts.</p>}
+          <DeliveryProgress quote={quote} />
           <div>
             <span>{quote.taxIncluded ? "VAT included" : "VAT"}</span>
             <strong>{money(quote.tax)}</strong>

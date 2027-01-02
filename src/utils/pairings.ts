@@ -49,12 +49,14 @@ export function recommendPieces(product: Product, products: Product[], saved: st
   const category = family(product);
   const favourites = products.filter((p) => p.id !== product.id && saved.includes(p.id));
   const ranked = products
-    .filter((item) => item.id !== product.id && item.stock > 0 && item.status !== "draft")
+    .filter((item) => item.id !== product.id && item.stock > 0 && item.status !== "draft" && item.images.some(Boolean) &&
+      (!item.variantStock || item.colors.some(color => item.variantStock![color] > 0)))
     .map((item) => {
       const other = family(item);
       const taste = favourites.reduce((best, p) => Math.max(best, relatedProductScore(p, item)), 0);
       const bonus = Object.hasOwn(complements, category) && complements[category].includes(other) ? 12 : 0;
-      return { item, other, score: relatedProductScore(product, item) + taste * 0.5 + bonus };
+      const matchingFinish = bonus && uniqueOverlapScore(product.colors, item.colors, 1) ? 3 : 0;
+      return { item, other, score: relatedProductScore(product, item) + taste * 0.5 + bonus + matchingFinish };
     })
     .sort((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name));
   // Give a coordinated selection priority over three near-identical designs.

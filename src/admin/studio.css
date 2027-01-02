@@ -874,3 +874,27 @@
   .product-url-field > div { grid-template-columns: auto minmax(0, 1fr); }
   .product-url-field > div button { grid-column: 1 / -1; }
 }
+
+.catalog-review { margin: 1.25rem 0; overflow-wrap: anywhere; }
+.catalog-review p, .catalog-review li { font-size: .9rem; line-height: 1.6; margin: .6rem 0; }
+.catalog-review li a { text-decoration: underline; text-underline-offset: 3px; }
+.review-counts { display: grid; margin: 1rem 0; gap: .5rem; grid-template-columns: repeat(auto-fit,minmax(min(9.5rem,100%),1fr)); }
+.admin-page .catalog-review .review-counts button {
+  display: grid; justify-items: start; justify-content: start; gap: .4rem; text-align: left;
+  padding: .85rem; background: #faf7f1; border: 1px solid #d1c5b4; color: #322921;
+  font-size: .82rem; letter-spacing: 0; line-height: 1.4; text-transform: none; min-height: 80px;
+}
+.admin-page .catalog-review .review-counts button:is([aria-pressed="true"], :hover) { background: #30271f; color: white; }
+.review-counts strong { font: 1.65rem/1.1 var(--serif); }
+.review-fields { margin: 1rem 0; max-height: 52vh; overflow: auto; }
+.review-fields fieldset { min-width: 0; border: 1px solid var(--studio-line); padding: 1rem; margin: .75rem 0;
+  display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(13rem,100%),1fr)); }
+.review-fields legend { padding: 0 .25rem; font-weight: bold; font-size: .9rem; }
+.review-fields input, .review-fields label { min-width: 0; width: 100%; }
+.stock-report input { min-width: 6em; max-width: 8em; }
+.stock-report output { display: block; margin-top: .35rem; }
+
+@media (max-width: 540px) {
+  .review-counts { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .admin-page .catalog-review .review-counts button { min-width: 0; padding: .6rem; gap: .25rem; }
+}

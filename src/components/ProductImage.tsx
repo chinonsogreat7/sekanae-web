@@ -28,5 +28,5 @@ export function ProductImage({ images, alt, imageAlt, className, ...props }: Pro
       <span>Photograph unavailable</span>
     </div>;
   }
-  return <img srcSet={responsiveSources(source)} {...props} src={source} alt={imageAlt?.[source]?.trim() || alt} className={className} onError={() => setFailed((current) => [...current, source])} />;
+  return <img decoding="async" srcSet={responsiveSources(source)} {...props} src={source} alt={imageAlt?.[source]?.trim() || alt} className={className} onError={() => setFailed((current) => [...current, source])} />;
 }

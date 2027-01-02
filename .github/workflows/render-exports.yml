@@ -3,6 +3,9 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '36 3 * * *'
+    # Independent chances to catch up if a timer is dropped. The script
+    # joins pending exports or verifies today's existing copy before posting.
+    - cron: '19 9,15,21 * * *'
 permissions:
   contents: read
 concurrency:
@@ -22,7 +25,9 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: /scripts/render-export.mjs
       - name: Request and verify a daily export on Render
-        run: node scripts/render-export.mjs
+        run: |
+          node scripts/render-export.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
         env:
           RENDER_EXPORT_KEY: ${{ secrets.RENDER_EXPORT_KEY }}
           RENDER_POSTGRES_ID: ${{ secrets.RENDER_POSTGRES_ID }}

@@ -54,6 +54,12 @@ test("unsafe images are omitted and product data never falls back to a different
   }
   assert.equal(safeEmailUrl('/images/bag.jpg', context.webOrigin), 'https://sekanae.example/images/bag.jpg');
 });
+test("only paid receipts link to account tracking without exposing a session", () => {
+  const receipt = buildCustomerOrderEmail(order, true, context);
+  assert.match(receipt.html, /href="https:\/\/sekanae\.example\/returns"/);
+  assert.ok(receipt.text.includes("https://sekanae.example/returns"));
+  assert.doesNotMatch(buildCustomerOrderEmail(order, false, context).html, /Track your order/);
+});
 test("login and account emails show the real TTL and do not expose the code in preheader", () => {
   for (const purpose of ["create", "sign-in"] as const) {
     const email = buildLoginCodeEmail({ email: "guest@example.com", code: "482619", purpose, ttlSeconds: 300, webOrigin: context.webOrigin });
